@@ -80,7 +80,7 @@ PROJECT_KEYS = [
 
 def load_project_to_state(project):
     for key in PROJECT_KEYS:
-        if key in project:
+        if key in project and project[key] is not None:
             st.session_state[key] = project[key]
         else:
             if key == "step":
@@ -928,7 +928,7 @@ if not st.session_state.authenticated:
     with col_l2:
         st.markdown('<div class="card">', unsafe_allow_html=True)
         if st.session_state.auth_step == "credentials":
-            st.subheader("🔑 Step 1: Sign In")
+            st.subheader("Step 1: Sign In")
             username_input = st.text_input("Username / Email", key="username_input_val_login")
             password_input = st.text_input("Password", type="password", key="password_input_val_login")
             
@@ -1799,7 +1799,7 @@ elif step == 3:
 9. All prior rules remain in force: exact argument names/types, replicate documented examples over prose-built calls, vectorize functions passed to numerical routines to return length(t) values when the source confirms the argument is function-valued, and every function in the call chain must have a verified signature before the app is complete.""")
                 
         # Custom requirements
-        if user_custom_notes.strip():
+        if user_custom_notes and user_custom_notes.strip():
             prompt_parts.append(f"\n### USER ADDITIONAL REQUIREMENTS:\n{user_custom_notes.strip()}")
             
         llm_prompt = "\n".join(prompt_parts)
