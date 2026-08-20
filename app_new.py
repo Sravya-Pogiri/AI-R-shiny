@@ -6,10 +6,123 @@ import os
 import zipfile
 import tarfile
 import io
+import random
+from datetime import datetime
 from dotenv import load_dotenv
 
 # Load environment variables
 load_dotenv()
+
+TOKEN_USAGE_FILE = "token_usage.json"
+SAVED_CHATS_FILE = "saved_chats.json"
+
+def load_token_usage():
+    if os.path.exists(TOKEN_USAGE_FILE):
+        try:
+            with open(TOKEN_USAGE_FILE, "r") as f:
+                return json.load(f)
+        except Exception:
+            pass
+    return {}
+
+def save_token_usage(usage):
+    try:
+        with open(TOKEN_USAGE_FILE, "w") as f:
+            json.dump(usage, f)
+    except Exception:
+        pass
+
+def get_daily_tokens(username):
+    usage = load_token_usage()
+    today = datetime.now().strftime("%Y-%m-%d")
+    user_data = usage.get(username, {})
+    return user_data.get(today, 0)
+
+def add_tokens(username, count):
+    usage = load_token_usage()
+    today = datetime.now().strftime("%Y-%m-%d")
+    if username not in usage:
+        usage[username] = {}
+    current = usage[username].get(today, 0)
+    usage[username][today] = current + count
+    save_token_usage(usage)
+
+def load_saved_chats(username):
+    if os.path.exists(SAVED_CHATS_FILE):
+        try:
+            with open(SAVED_CHATS_FILE, "r") as f:
+                all_chats = json.load(f)
+                return all_chats.get(username, [])
+        except Exception:
+            pass
+    return []
+
+def save_saved_chats(username, chats):
+    all_chats = {}
+    if os.path.exists(SAVED_CHATS_FILE):
+        try:
+            with open(SAVED_CHATS_FILE, "r") as f:
+                all_chats = json.load(f)
+        except Exception:
+            pass
+    all_chats[username] = chats
+    try:
+        with open(SAVED_CHATS_FILE, "w") as f:
+            json.dump(all_chats, f)
+    except Exception:
+        pass
+
+PROJECT_KEYS = [
+    "step", "custom_packages_info", "added_functions", "pages_config", 
+    "generated_code", "app_prompt_val", "num_pages_val", "layout_style_val", 
+    "ui_theme_val", "selected_packages_val", "custom_packages_str_val", "github_urls_input_val"
+]
+
+def load_project_to_state(project):
+    for key in PROJECT_KEYS:
+        if key in project and project[key] is not None:
+            st.session_state[key] = project[key]
+        else:
+            if key == "step":
+                st.session_state[key] = 1
+            elif key in ["custom_packages_info", "added_functions", "selected_packages_val"]:
+                st.session_state[key] = []
+            elif key == "pages_config":
+                st.session_state[key] = {}
+            elif key in ["generated_code", "app_prompt_val", "custom_packages_str_val", "github_urls_input_val"]:
+                st.session_state[key] = ""
+            elif key == "num_pages_val":
+                st.session_state[key] = 2
+            elif key in ["layout_style_val", "ui_theme_val"]:
+                st.session_state[key] = "Auto (let the AI decide)"
+    st.session_state.current_project_id = project.get("id")
+    st.session_state.current_project_name = project.get("name")
+
+def get_current_project_state(project_id, project_name):
+    project = {
+        "id": project_id,
+        "name": project_name,
+    }
+    for key in PROJECT_KEYS:
+        project[key] = st.session_state.get(key)
+    return project
+
+def save_current_project():
+    if "current_project_id" in st.session_state and st.session_state.current_project_id:
+        username = st.session_state.username
+        chats = load_saved_chats(username)
+        updated_project = get_current_project_state(st.session_state.current_project_id, st.session_state.current_project_name)
+        
+        found = False
+        for idx, ch in enumerate(chats):
+            if ch.get("id") == st.session_state.current_project_id:
+                chats[idx] = updated_project
+                found = True
+                break
+        if not found:
+            chats.append(updated_project)
+        save_saved_chats(username, chats)
+
 
 # Set up page config
 st.set_page_config(
@@ -163,7 +276,49 @@ def _clean_doc_text(s):
     s = re.sub(r"\s+", " ", s).strip()
     return s
 
-# Given the text of a single .Rd file, return {alias_name: short_description}
+def _clean_arguments_block(args_text):
+    if not args_text:
+        return ""
+    items = []
+    idx = 0
+    while True:
+        marker = "\\item{"
+        pos = args_text.find(marker, idx)
+        if pos == -1:
+            break
+        name_start = pos + len(marker)
+        depth = 1
+        i = name_start
+        while i < len(args_text) and depth > 0:
+            if args_text[i] == "{":
+                depth += 1
+            elif args_text[i] == "}":
+                depth -= 1
+            i += 1
+        name = args_text[name_start:i - 1].strip()
+        
+        desc_start = args_text.find("{", i)
+        if desc_start == -1:
+            idx = i
+            continue
+        depth = 1
+        j = desc_start + 1
+        while j < len(args_text) and depth > 0:
+            if args_text[j] == "{":
+                depth += 1
+            elif args_text[j] == "}":
+                depth -= 1
+            j += 1
+        desc = args_text[desc_start + 1:j - 1].strip()
+        desc = _clean_doc_text(desc)
+        # Rd allows several arguments to share one description: \item{a, b}{desc}.
+        # Emit one line per argument name so none are silently lost.
+        for nm in [x.strip() for x in name.split(",") if x.strip()]:
+            items.append(f"- {nm}: {desc}")
+        idx = j
+    return "\n".join(items)
+
+# Given the text of a single .Rd file, return {alias_name: metadata_dict}
 def parse_rd_file(rd_text):
     docs = {}
     names = set()
@@ -171,17 +326,119 @@ def parse_rd_file(rd_text):
         names.add(m.strip())
     for m in re.findall(r"\\alias\{([^}]*)\}", rd_text):
         names.add(m.strip())
-    # Prefer the concise \title; fall back to first sentence of \description
+
     desc = _clean_doc_text(_extract_braced_block(rd_text, "title"))
     if not desc:
         long_desc = _clean_doc_text(_extract_braced_block(rd_text, "description"))
         desc = long_desc[:160].strip()
+
+    usage = _clean_doc_text(_extract_braced_block(rd_text, "usage"))
+    arguments_raw = _extract_braced_block(rd_text, "arguments")
+    arguments = _clean_arguments_block(arguments_raw)
+    # Examples are runnable R code — keep raw (no whitespace collapsing)
+    examples = _extract_braced_block(rd_text, "examples").strip()
+    returns = _clean_doc_text(_extract_braced_block(rd_text, "value"))
+
     for n in names:
         if n:
-            docs[n] = desc
+            docs[n] = {
+                "description": desc,
+                "usage": usage,
+                "parameters": arguments,
+                "examples": examples,
+                "returns": returns
+            }
     return docs
 
-# Parse roxygen (#') comment blocks from raw R source -> {func_name: description}
+# Extract {function_name: full_source} from raw R source using balanced-brace matching
+def extract_function_bodies(file_content):
+    bodies = {}
+    for match in re.finditer(r"([a-zA-Z0-9_\.]+)\s*(?:<-|=)\s*function\s*\(", file_content):
+        func_name = match.group(1).strip()
+        brace_start = file_content.find("{", match.end())
+        if brace_start == -1:
+            continue
+        depth = 1
+        i = brace_start + 1
+        while i < len(file_content) and depth > 0:
+            if file_content[i] == "{":
+                depth += 1
+            elif file_content[i] == "}":
+                depth -= 1
+            i += 1
+        bodies[func_name] = file_content[match.start():i]
+    return bodies
+
+# Remove R (#) comments while respecting single/double quoted strings, so that
+# a '#' inside a string default is not treated as the start of a comment.
+def _strip_r_comments(src):
+    out = []
+    for line in src.splitlines():
+        in_s, buf = None, []
+        for ch in line:
+            if in_s:
+                buf.append(ch)
+                if ch == in_s:
+                    in_s = None
+            elif ch in ("'", '"'):
+                in_s = ch
+                buf.append(ch)
+            elif ch == "#":
+                break  # rest of the line is a comment
+            else:
+                buf.append(ch)
+        out.append("".join(buf))
+    return "\n".join(out)
+
+# Extract {func_name: "arg1, arg2 = default, ..."} for TOP-LEVEL function
+# definitions in raw R source. This is the real formals list and is used as the
+# authoritative signature when the package ships no man/*.Rd help for a function.
+# - Global parenthesis-depth tracking ensures anonymous functions used as
+#   argument defaults (e.g. `h0 = function(t) ...`) are NOT mistaken for real
+#   definitions (they live at depth > 0).
+# - Balanced-paren matching captures multi-line signatures and nested parens in
+#   defaults (c(1, 2), function(z) z) intact, which the old `\(.*?\)` regex could
+#   not do.
+def extract_function_signatures(file_content):
+    src = _strip_r_comments(file_content)
+    sigs = {}
+    depth = 0  # running parenthesis depth across the whole file
+    pat = re.compile(r"([a-zA-Z0-9_\.]+)\s*(?:<-|=)\s*function\s*\(")
+    i, n = 0, len(src)
+    while i < n:
+        m = pat.match(src, i)
+        if m and depth == 0:  # only accept definitions at the top level
+            name = m.group(1).strip()
+            j = m.end()       # position right after the signature's opening '('
+            d, start = 1, j
+            while j < n and d > 0:
+                if src[j] == "(":
+                    d += 1
+                elif src[j] == ")":
+                    d -= 1
+                j += 1
+            sigs[name] = re.sub(r"\s+", " ", src[start:j - 1]).strip()
+            i = j
+            continue
+        c = src[i]
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth = max(0, depth - 1)
+        i += 1
+    return sigs
+
+# Merge parsed source signatures with Rd \usage. Priority: the real source
+# signature wins; Rd \usage is only a fallback when the source did not provide
+# one. Returns (usage_map, signatures_map).
+def _build_usage_with_signatures(docs, sigs):
+    usage_map = {k: v.get("usage", "") for k, v in docs.items()}
+    for name, arglist in sigs.items():
+        if not usage_map.get(name):
+            usage_map[name] = f"{name}({arglist})"
+    return usage_map, dict(sigs)
+
+# Parse roxygen (#') comment blocks from raw R source -> {func_name: metadata_dict}
 def parse_roxygen_docs(file_content):
     docs = {}
     lines = file_content.splitlines()
@@ -194,12 +451,28 @@ def parse_roxygen_docs(file_content):
         # A function definition immediately following a roxygen block
         m = re.match(r"([a-zA-Z0-9_\.]+)\s*(?:<-|=)\s*function\b", stripped)
         if m and buffer:
+            func_name = m.group(1).strip()
             title = ""
+            params = []
+            usage = ""
             for b in buffer:
                 if b and not b.startswith("@"):
-                    title = b
-                    break
-            docs[m.group(1).strip()] = _clean_doc_text(title)
+                    if not title:
+                        title = b
+                elif b.startswith("@param"):
+                    parts = b[6:].strip().split(" ", 1)
+                    if len(parts) == 2:
+                        params.append(f"- {parts[0].strip()}: {parts[1].strip()}")
+                    else:
+                        params.append(f"- {parts[0].strip()}")
+                elif b.startswith("@usage"):
+                    usage = b[6:].strip()
+            
+            docs[func_name] = {
+                "description": _clean_doc_text(title),
+                "parameters": "\n".join(params),
+                "usage": usage
+            }
         if not stripped.startswith("#'"):
             buffer = []
     return docs
@@ -212,6 +485,7 @@ def build_function_details(functions, docs):
         base = re.split(r"\(", fn, 1)[0].strip()  # handles "name(args)" from scripts
         details.append({"name": fn, "description": docs.get(base, docs.get(fn, ""))})
     return details
+
 
 
 # Parse a uploaded .zip R package
@@ -253,8 +527,28 @@ def parse_zip_package(file_bytes):
                         docs.update(parse_rd_file(rd_text))
                     except Exception:
                         pass
-            metadata["function_docs"] = docs
-            metadata["function_details"] = build_function_details(metadata["functions"], docs)
+            # Read R/*.R source files to capture real function bodies AND the
+            # real signatures (formals), so signatures survive even when a
+            # function has no man/*.Rd help page.
+            bodies = {}
+            sigs = {}
+            for name in z.namelist():
+                if re.search(r"(^|/)R/[^/]+\.[rR]$", name):
+                    try:
+                        src_text = z.read(name).decode("utf-8", errors="ignore")
+                        bodies.update(extract_function_bodies(src_text))
+                        sigs.update(extract_function_signatures(src_text))
+                    except Exception:
+                        pass
+            usage_map, sig_map = _build_usage_with_signatures(docs, sigs)
+            metadata["function_docs"] = {k: v["description"] for k, v in docs.items()}
+            metadata["function_params"] = {k: v["parameters"] for k, v in docs.items()}
+            metadata["function_usage"] = usage_map
+            metadata["function_signatures"] = sig_map
+            metadata["function_examples"] = {k: v.get("examples", "") for k, v in docs.items()}
+            metadata["function_returns"] = {k: v.get("returns", "") for k, v in docs.items()}
+            metadata["function_codes"] = bodies
+            metadata["function_details"] = build_function_details(metadata["functions"], metadata["function_docs"])
     except Exception as e:
         metadata["error"] = f"ZIP parsing error: {str(e)}"
     return metadata
@@ -304,27 +598,83 @@ def parse_tar_package(file_bytes):
                             docs.update(parse_rd_file(rd_text))
                     except Exception:
                         pass
-            metadata["function_docs"] = docs
-            metadata["function_details"] = build_function_details(metadata["functions"], docs)
+            # Read R/*.R source files to capture real function bodies AND the
+            # real signatures (formals), so signatures survive even when a
+            # function has no man/*.Rd help page.
+            bodies = {}
+            sigs = {}
+            for member in tar.getmembers():
+                if re.search(r"(^|/)R/[^/]+\.[rR]$", member.name):
+                    try:
+                        rf = tar.extractfile(member)
+                        if rf:
+                            src_text = rf.read().decode("utf-8", errors="ignore")
+                            bodies.update(extract_function_bodies(src_text))
+                            sigs.update(extract_function_signatures(src_text))
+                    except Exception:
+                        pass
+            usage_map, sig_map = _build_usage_with_signatures(docs, sigs)
+            metadata["function_docs"] = {k: v["description"] for k, v in docs.items()}
+            metadata["function_params"] = {k: v["parameters"] for k, v in docs.items()}
+            metadata["function_usage"] = usage_map
+            metadata["function_signatures"] = sig_map
+            metadata["function_examples"] = {k: v.get("examples", "") for k, v in docs.items()}
+            metadata["function_returns"] = {k: v.get("returns", "") for k, v in docs.items()}
+            metadata["function_codes"] = bodies
+            metadata["function_details"] = build_function_details(metadata["functions"], metadata["function_docs"])
     except Exception as e:
         metadata["error"] = f"tar.gz parsing error: {str(e)}"
     return metadata
 
 # Parse an R script for function declarations
 def parse_r_script(file_content, filename):
-    metadata = {"name": filename, "type": "script", "functions": []}
-    pattern = r"([a-zA-Z0-9_\.]+)\s*(?:<-|=)\s*function\s*\((.*?)\)"
-    matches = re.findall(pattern, file_content)
-    for match in matches:
-        func_name = match[0].strip()
-        args = match[1].strip()
-        metadata["functions"].append(f"{func_name}({args})")
+    metadata = {
+        "name": filename, 
+        "type": "script", 
+        "functions": [],
+        "function_codes": {},
+        "function_params": {},
+        "function_usage": {}
+    }
+    # Balanced-paren signatures and balanced-brace bodies handle multi-line
+    # definitions and nested parens in defaults that the old `\(.*?\)` regex
+    # truncated. Keys stay in the "name(args)" form the rest of the app expects.
+    sigs = extract_function_signatures(file_content)
+    bodies = extract_function_bodies(file_content)
+    for func_name, args in sigs.items():
+        full_sig = f"{func_name}({args})"
+        metadata["functions"].append(full_sig)
+        metadata["function_params"][full_sig] = args
+        metadata["function_usage"][full_sig] = full_sig
+        metadata["function_codes"][full_sig] = bodies.get(func_name, "")
+
     metadata["functions"] = sorted(list(set(metadata["functions"])))
-    # NEW: pull roxygen (#') titles as per-function descriptions
     docs = parse_roxygen_docs(file_content)
-    metadata["function_docs"] = docs
-    metadata["function_details"] = build_function_details(metadata["functions"], docs)
+    metadata["function_docs"] = {k: v["description"] for k, v in docs.items()}
+    metadata["function_params_parsed"] = {k: v["parameters"] for k, v in docs.items()}
+    metadata["function_usage_parsed"] = {k: v["usage"] for k, v in docs.items()}
+    
+    # Fill in fallback details from signature parsing
+    for fn in metadata["functions"]:
+        base = fn.split("(")[0].strip()
+        if base in docs:
+            # If usage is not set by roxygen @usage, default to signature fn
+            if not metadata["function_usage_parsed"].get(base):
+                metadata["function_usage"][fn] = fn
+            else:
+                metadata["function_usage"][fn] = metadata["function_usage_parsed"][base]
+            
+            # If parameters are not set by roxygen @param, default to args list
+            if not metadata["function_params_parsed"].get(base):
+                metadata["function_params"][fn] = metadata["function_params"].get(fn, "")
+            else:
+                metadata["function_params"][fn] = metadata["function_params_parsed"][base]
+        else:
+            metadata["function_usage"][fn] = fn
+            
+    metadata["function_details"] = build_function_details(metadata["functions"], metadata["function_docs"])
     return metadata
+
 
 # Extract owner and repo from GitHub URL
 def parse_github_url(url):
@@ -415,6 +765,8 @@ def fetch_github_package(owner, repo, branch=None, github_token=None):
         #    number of .Rd files. Fully optional: any failure just means no
         #    descriptions, functions are still listed.
         docs = {}
+        bodies = {}
+        sigs = {}
         try:
             tree_url = f"https://api.github.com/repos/{owner}/{repo}/git/trees/{active_branch}?recursive=1"
             tree_res = requests.get(tree_url, headers=headers, timeout=5)
@@ -431,10 +783,30 @@ def fetch_github_package(owner, repo, branch=None, github_token=None):
                     rd_res = requests.get(rd_raw, headers=headers, timeout=5)
                     if rd_res.status_code == 200:
                         docs.update(parse_rd_file(rd_res.text))
+                # R/*.R source files give the real function bodies
+                r_paths = [
+                    t["path"] for t in tree
+                    if t.get("type") == "blob"
+                    and t.get("path", "").startswith("R/")
+                    and t.get("path", "").lower().endswith(".r")
+                ]
+                for path in r_paths[:40]:  # cap to protect against huge repos / rate limits
+                    r_raw = f"https://raw.githubusercontent.com/{owner}/{repo}/{active_branch}/{path}"
+                    r_res = requests.get(r_raw, headers=headers, timeout=5)
+                    if r_res.status_code == 200:
+                        bodies.update(extract_function_bodies(r_res.text))
+                        sigs.update(extract_function_signatures(r_res.text))
         except Exception:
             pass
-        metadata["function_docs"] = docs
-        metadata["function_details"] = build_function_details(metadata.get("functions", []), docs)
+        usage_map, sig_map = _build_usage_with_signatures(docs, sigs)
+        metadata["function_docs"] = {k: v["description"] for k, v in docs.items()}
+        metadata["function_params"] = {k: v["parameters"] for k, v in docs.items()}
+        metadata["function_usage"] = usage_map
+        metadata["function_signatures"] = sig_map
+        metadata["function_examples"] = {k: v.get("examples", "") for k, v in docs.items()}
+        metadata["function_returns"] = {k: v.get("returns", "") for k, v in docs.items()}
+        metadata["function_codes"] = bodies
+        metadata["function_details"] = build_function_details(metadata.get("functions", []), metadata["function_docs"])
 
     except Exception as e:
         metadata["error"] = f"GitHub fetch error: {str(e)}"
@@ -534,6 +906,173 @@ def call_llm(provider, model_name, system_instruction, prompt, api_key, ollama_h
         
     return "Error: Unknown provider"
 
+def render_simulated_function(fn):
+    st.markdown(f"""
+    <div style="background-color: #ffffff; border: 1px solid #e9ecef; border-left: 4px solid #0054AD; padding: 15px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.02);">
+        <span style="font-weight: 600; color: #0054AD;">📦 Mapped Endpoint:</span> <code>{fn}</code>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    try:
+        import numpy as np
+        import pandas as pd
+    except ImportError:
+        np = None
+        pd = None
+        
+    if np is None or pd is None:
+        st.warning("Numpy and Pandas are required to run the simulation. Showing code preview only.")
+        st.code(f"# Simulated call to {fn}")
+        return
+        
+    col_w1, col_w2 = st.columns([1, 2])
+    with col_w1:
+        st.markdown("**🔧 Inputs**")
+        slider_val = st.slider("Hazard Ratio / Effect Size Control", min_value=0.1, max_value=3.0, value=1.0, step=0.1, key=f"sim_slider_{fn}")
+        sample_size = st.number_input("Sample Size (N)", min_value=10, max_value=10000, value=100, step=10, key=f"sim_n_{fn}")
+        time_horizon = st.slider("Simulation Time Horizon (Days)", min_value=10, max_value=1000, value=365, step=10, key=f"sim_time_{fn}")
+        data_type = st.selectbox("Plot Type", ["Line Plot", "Bar Chart", "Area Chart"], key=f"sim_plot_type_{fn}")
+        
+    with col_w2:
+        st.markdown("**📊 Visual Output**")
+        t_grid = np.linspace(0, time_horizon, 50)
+        lam = 0.005
+        s_t = np.exp(-lam * t_grid * slider_val)
+        
+        # Add random noise
+        noise = np.random.normal(0, 0.02, len(t_grid))
+        s_t = np.clip(s_t + noise, 0, 1)
+        
+        df_sim = pd.DataFrame({
+            "Time (Days)": t_grid,
+            "Survival Probability": s_t,
+            "Reference Control": np.exp(-lam * t_grid)
+        }).set_index("Time (Days)")
+        
+        if data_type == "Line Plot":
+            st.line_chart(df_sim)
+        elif data_type == "Bar Chart":
+            st.bar_chart(df_sim)
+        else:
+            st.area_chart(df_sim)
+            
+        median_survival = "Infinity"
+        idx_below = np.where(s_t < 0.5)[0]
+        if len(idx_below) > 0:
+            median_survival = f"{int(t_grid[idx_below[0]]):,} days"
+            
+        df_stats = pd.DataFrame({
+            "Statistic": ["Median Survival Time", "Hazard Ratio (Input)", "Total Events Logged"],
+            "Value": [median_survival, f"{slider_val:.2f}", f"{int(sample_size * (1 - s_t[-1]))} events"]
+        })
+        st.dataframe(df_stats, hide_index=True, use_container_width=True)
+        
+        st.code(f"""
+[Shiny Server Output - {fn}]
+Evaluating black-box function call:
+> {fn.split('(')[0]}(data, HR = {slider_val}, N = {sample_size})
+Status: 200 OK
+Reactive chain execution completed in 0.04s.
+        """, language="r")
+
+# Initialize session state variables for authentication
+if "authenticated" not in st.session_state:
+    st.session_state.authenticated = False
+if "auth_step" not in st.session_state:
+    st.session_state.auth_step = "credentials"
+if "mfa_code" not in st.session_state:
+    st.session_state.mfa_code = None
+if "user_plan" not in st.session_state:
+    st.session_state.user_plan = "Free"
+if "username" not in st.session_state:
+    st.session_state.username = ""
+
+# Authentication screen
+if not st.session_state.authenticated:
+    st.markdown('<div class="main-header" style="text-align: center; margin-top: 50px;">R Shiny Code Generator</div>', unsafe_allow_html=True)
+    st.markdown('<div class="sub-header" style="text-align: center;">Secure Login Gateway</div>', unsafe_allow_html=True)
+    
+    col_l1, col_l2, col_l3 = st.columns([1, 2, 1])
+    with col_l2:
+        st.markdown('<div class="card">', unsafe_allow_html=True)
+        if st.session_state.auth_step == "credentials":
+            st.subheader("Step 1: Sign In")
+            username_input = st.text_input("Username / Email", key="username_input_val_login")
+            password_input = st.text_input("Password", type="password", key="password_input_val_login")
+            
+            # Simple credentials DB
+            users_db = {
+                "pro_user": {"password": "pro123", "plan": "Pro"},
+                "free_user": {"password": "free123", "plan": "Free"}
+            }
+            
+            if st.button("Continue ➡️", use_container_width=True):
+                if username_input in users_db and users_db[username_input]["password"] == password_input:
+                    st.session_state.username = username_input
+                    st.session_state.user_plan = users_db[username_input]["plan"]
+                    st.session_state.auth_step = "mfa"
+                    st.session_state.mfa_code = str(random.randint(100000, 999999))
+                    st.rerun()
+                else:
+                    st.error("Invalid username or password.")
+        
+        elif st.session_state.auth_step == "mfa":
+            st.subheader("📱 Step 2: Multi-Factor Verification")
+            st.write(f"Hello **{st.session_state.username}** ({st.session_state.user_plan} Plan).")
+            
+            # Simulated MFA Notification
+            st.markdown(f"""
+            <div style="background-color: #e3f2fd; border-left: 5px solid #0054AD; padding: 15px; border-radius: 8px; margin-bottom: 20px;">
+                <span style="font-weight: 600; color: #0d47a1;">📱 Simulated Authenticator notification:</span><br/>
+                Your one-time MFA passcode is: <strong style="font-size: 1.2rem; letter-spacing: 2px; color: #0d47a1;">{st.session_state.mfa_code}</strong>
+            </div>
+            """, unsafe_allow_html=True)
+            
+            mfa_input = st.text_input("Enter 6-digit Verification Code", placeholder="XXXXXX", key="mfa_code_input_val")
+            
+            col_m1, col_m2 = st.columns(2)
+            with col_m1:
+                if st.button("Verify & Login ✅", type="primary", use_container_width=True):
+                    if mfa_input.strip() == st.session_state.mfa_code:
+                        st.session_state.authenticated = True
+                        st.session_state.auth_step = "done"
+                        # Load projects
+                        chats = load_saved_chats(st.session_state.username)
+                        if chats:
+                            load_project_to_state(chats[-1])
+                        else:
+                            # default project
+                            proj_id = str(random.randint(10000000, 99999999))
+                            st.session_state.current_project_id = proj_id
+                            st.session_state.current_project_name = "Untitled Project"
+                            st.session_state.step = 1
+                            save_current_project()
+                        st.success("Successfully logged in!")
+                        st.rerun()
+                    else:
+                        st.error("Incorrect MFA passcode. Please try again.")
+            with col_m2:
+                if st.button("⬅️ Back to Login", use_container_width=True):
+                    st.session_state.auth_step = "credentials"
+                    st.session_state.username = ""
+                    st.session_state.user_plan = "Free"
+                    st.session_state.mfa_code = None
+                    st.rerun()
+                    
+        st.markdown('</div>', unsafe_allow_html=True)
+    st.stop()
+
+# Initialize session state variables
+if "step" not in st.session_state:
+    st.session_state.step = 1
+if "custom_packages_info" not in st.session_state:
+    st.session_state.custom_packages_info = []
+if "added_functions" not in st.session_state:
+    st.session_state.added_functions = []
+if "pages_config" not in st.session_state:
+    st.session_state.pages_config = {}
+
+
 # --- MAIN APP LAYOUT ---
 
 st.markdown('<div class="main-header">R Shiny Code Generator</div>', unsafe_allow_html=True)
@@ -543,6 +1082,108 @@ st.markdown('<div class="sub-header">Generate clean, modern, and production-grad
 # Sidebar configuration
 with st.sidebar:
     st.header("⚙️ Configuration")
+    
+    # User Profile & Plan Info
+    st.markdown("### 👤 Profile")
+    st.write(f"Logged in: **{st.session_state.username}**")
+    st.write(f"Plan: **{st.session_state.user_plan}**")
+    
+    # Logout button
+    if st.button("🚪 Log Out", use_container_width=True):
+        st.session_state.authenticated = False
+        st.session_state.auth_step = "credentials"
+        st.session_state.username = ""
+        st.session_state.mfa_code = None
+        st.rerun()
+        
+    st.markdown("---")
+    
+    # Token Usage Tracker
+    st.markdown("### 📊 Daily Token Usage")
+    daily_tokens = get_daily_tokens(st.session_state.username)
+    token_limit = 500000 if st.session_state.user_plan == "Pro" else 15000
+    pct = min(100, int((daily_tokens / token_limit) * 100))
+    st.write(f"Usage: **{daily_tokens:,} / {token_limit:,}**")
+    st.progress(pct / 100.0)
+    if pct >= 100:
+        st.error("⚠️ Token limit exceeded for today!")
+        
+    st.markdown("---")
+    
+    # Context-based chats/projects list
+    st.markdown("### 📂 Saved Projects (Chats)")
+    username = st.session_state.username
+    chats = load_saved_chats(username)
+    
+    # Button to create a new project
+    if st.button("🆕 New Project", use_container_width=True):
+        # Save current project before switching
+        save_current_project()
+        
+        # Initialize fresh state
+        proj_id = str(random.randint(10000000, 99999999))
+        st.session_state.current_project_id = proj_id
+        st.session_state.current_project_name = "Untitled Project"
+        st.session_state.step = 1
+        
+        # Reset other keys
+        for key in PROJECT_KEYS:
+            if key == "step":
+                st.session_state[key] = 1
+            elif key in ["custom_packages_info", "added_functions", "selected_packages_val"]:
+                st.session_state[key] = []
+            elif key == "pages_config":
+                st.session_state[key] = {}
+            elif key in ["generated_code", "app_prompt_val", "custom_packages_str_val", "github_urls_input_val"]:
+                st.session_state[key] = ""
+            elif key == "num_pages_val":
+                st.session_state[key] = 2
+            elif key in ["layout_style_val", "ui_theme_val"]:
+                st.session_state[key] = "Auto (let the AI decide)"
+                
+        save_current_project()
+        st.success("New project started!")
+        st.rerun()
+        
+    if chats:
+        st.write("Your active projects:")
+        for ch in chats:
+            ch_id = ch.get("id")
+            ch_name = ch.get("name", "Untitled Project")
+            col_ch1, col_ch2 = st.columns([4, 1])
+            with col_ch1:
+                # Highlight active project
+                is_active = (st.session_state.get("current_project_id") == ch_id)
+                btn_label = f"📁 **{ch_name}**" if is_active else f"📄 {ch_name}"
+                if st.button(btn_label, key=f"load_ch_{ch_id}", use_container_width=True):
+                    # Save current before switching
+                    save_current_project()
+                    load_project_to_state(ch)
+                    st.rerun()
+            with col_ch2:
+                if st.button("❌", key=f"del_ch_{ch_id}", help="Delete Project"):
+                    updated_chats = [c for c in chats if c.get("id") != ch_id]
+                    save_saved_chats(username, updated_chats)
+                    # If we deleted the active project, load another or start new
+                    if st.session_state.get("current_project_id") == ch_id:
+                        if updated_chats:
+                            load_project_to_state(updated_chats[-1])
+                        else:
+                            st.session_state.current_project_id = str(random.randint(10000000, 99999999))
+                            st.session_state.current_project_name = "Untitled Project"
+                            st.session_state.step = 1
+                            save_current_project()
+                    st.rerun()
+                    
+        # Rename project inline
+        new_proj_name = st.text_input("Rename Active Project:", value=st.session_state.get("current_project_name", "Untitled Project"), key="rename_proj_input_val")
+        if new_proj_name.strip() and new_proj_name != st.session_state.get("current_project_name"):
+            st.session_state.current_project_name = new_proj_name.strip()
+            save_current_project()
+            st.rerun()
+            
+    st.markdown("---")
+
     
     # Model Provider Selection
     provider = st.selectbox(
@@ -598,317 +1239,798 @@ with st.sidebar:
     It injects best-practice templates, routing schemas, modular programming rules, bslib layout details, and package execution parameters straight into the model context.
     """)
 
-# Main Page Inputs
-col_input, col_output = st.columns([1, 1])
+# Dynamic Step Progress Indicator
+step = st.session_state.step
+col_s1, col_s2, col_s3 = st.columns(3)
+with col_s1:
+    if step == 1:
+        st.markdown("<div style='text-align: center; font-weight: bold; border-bottom: 4px solid #0054AD; color: #0054AD; padding-bottom: 5px;'>1. Upload & Functions</div>", unsafe_allow_html=True)
+    else:
+        st.markdown("<div style='text-align: center; color: #adb5bd; border-bottom: 2px solid #dee2e6; padding-bottom: 5px;'>1. Upload & Functions</div>", unsafe_allow_html=True)
+with col_s2:
+    if step == 2:
+        st.markdown("<div style='text-align: center; font-weight: bold; border-bottom: 4px solid #0054AD; color: #0054AD; padding-bottom: 5px;'>2. Pages & Function Mapping</div>", unsafe_allow_html=True)
+    else:
+        st.markdown("<div style='text-align: center; color: #adb5bd; border-bottom: 2px solid #dee2e6; padding-bottom: 5px;'>2. Pages & Function Mapping</div>", unsafe_allow_html=True)
+with col_s3:
+    if step == 3:
+        st.markdown("<div style='text-align: center; font-weight: bold; border-bottom: 4px solid #0054AD; color: #0054AD; padding-bottom: 5px;'>3. LLM Code Generation</div>", unsafe_allow_html=True)
+    else:
+        st.markdown("<div style='text-align: center; color: #adb5bd; border-bottom: 2px solid #dee2e6; padding-bottom: 5px;'>3. LLM Code Generation</div>", unsafe_allow_html=True)
+st.write("")
 
-with col_input:
-    st.markdown("### 📝 Define Application")
+# ---------------------------------------------------------------------------
+# STEP 1: SOURCE UPLOAD & FUNCTION VERIFICATION
+# ---------------------------------------------------------------------------
+if step == 1:
+    col_input, col_funcs = st.columns([1, 1])
     
-    # User prompt
-    user_prompt = st.text_area(
-        "Describe the Shiny app you want to generate:",
-        height=220,
-        placeholder="e.g. Create a single-file bslib dashboard with a sidebar containing filters for a dataset (Species). The main panel should display a scatter plot using Plotly (Sepal.Length vs Sepal.Width) and an interactive DataTable underneath it showing the filtered dataset.",
-        key="app_prompt"
-    )
+    with col_input:
+        st.markdown("### 📥 1. Specify Sources")
+        st.caption("Upload source code files or connect a GitHub repository containing R packages/scripts.")
+        
+        github_urls_str = st.text_area(
+            "GitHub repository URLs (one per line or comma-separated):",
+            value=st.session_state.get("github_urls_input_val", ""),
+            placeholder="e.g. https://github.com/r-lib/clipr\nhttps://github.com/r-lib/gargle",
+            height=100,
+            key="github_urls_input_val"
+        )
+        
+        uploaded_files = st.file_uploader(
+            "Upload personal R packages (.zip, .tar.gz) or custom scripts (.R):",
+            type=["zip", "tar.gz", "R", "r"],
+            accept_multiple_files=True,
+            key="uploaded_files_input_val"
+        )
+        
+        col_btn1, col_btn2 = st.columns(2)
+        with col_btn1:
+            analyze_btn = st.button("🔍 Analyze Sources", type="primary", use_container_width=True)
+        with col_btn2:
+            clear_btn = st.button("🗑️ Clear Loaded Sources", use_container_width=True)
+            
+        if analyze_btn:
+            st.cache_data.clear() # Clear streamlit cached data to parse documentation files fresh
+            new_packages_info = []
+            
+            # Process uploaded files
+            if uploaded_files:
+                for uploaded_file in uploaded_files:
+                    file_name = uploaded_file.name
+                    file_bytes = uploaded_file.read()
+                    
+                    if file_name.endswith(".zip"):
+                        info = parse_zip_package(file_bytes)
+                        info["filename"] = file_name
+                        new_packages_info.append(info)
+                    elif file_name.endswith(".tar.gz") or file_name.endswith(".tgz"):
+                        info = parse_tar_package(file_bytes)
+                        info["filename"] = file_name
+                        new_packages_info.append(info)
+                    elif file_name.endswith(".R") or file_name.endswith(".r"):
+                        file_content = file_bytes.decode("utf-8", errors="ignore")
+                        info = parse_r_script(file_content, file_name)
+                        new_packages_info.append(info)
+                        
+            # Process GitHub URLs
+            if github_urls_str:
+                urls = re.split(r"[,\n]+", github_urls_str)
+                github_urls = [u.strip() for u in urls if u.strip()]
+                
+                for url in github_urls:
+                    owner, repo, branch = parse_github_url(url)
+                    if owner and repo:
+                        with st.spinner(f"Fetching {owner}/{repo} details from GitHub..."):
+                            info = get_cached_github_package(owner, repo, branch, github_token)
+                            info["url"] = url
+                            new_packages_info.append(info)
+                    else:
+                        new_packages_info.append({
+                            "name": url,
+                            "type": "github_package",
+                            "url": url,
+                            "error": f"Invalid GitHub URL format: '{url}'"
+                        })
+            
+            st.session_state.custom_packages_info = new_packages_info
+            if new_packages_info:
+                st.success(f"Loaded {len(new_packages_info)} sources successfully!")
+            else:
+                st.info("No package/script sources found or uploaded.")
+                
+        if clear_btn:
+            st.cache_data.clear() # Clear streamlit cached data
+            st.session_state.custom_packages_info = []
+            st.session_state.added_functions = []
+            st.success("Cleared all loaded source details, manually added functions, and cleared cache!")
+            st.rerun()
+
+    with col_funcs:
+        st.markdown("### ➕ Add Missing/Lost Functions")
+        st.caption("Manually enter missing functions and associate code, descriptions, and package mappings:")
+        
+        mapped_package = st.text_input("R Package Mapped To (optional):", placeholder="e.g. survival", key="manual_mapped_package")
+        new_fn_name = st.text_input("Function Name & Signature:", placeholder="e.g. estimate_cox(data, threshold)", key="manual_fn_name")
+        new_fn_desc = st.text_input("Mini Description:", placeholder="e.g. Fit a Cox proportional hazards model.", key="manual_fn_desc")
+        new_fn_params = st.text_area("Parameters:", placeholder="e.g. data: data frame containing covariates\nthreshold: cutoff score", key="manual_fn_params")
+        new_fn_usage = st.text_area("Usage Format:", placeholder="e.g. estimate_cox(heart_data, 0.5)", key="manual_fn_usage")
+        new_fn_returns = st.text_input("Returns (object class/structure, optional):", placeholder="e.g. a coxph fit object with fields coef, var, loglik", key="manual_fn_returns")
+        
+        code_source = st.radio(
+            "How to supply function code?",
+            options=["No Code (Signature Only)", "Paste Code Manually", "Upload R/txt File"],
+            key="manual_code_source"
+        )
+        
+        manual_code = ""
+        if code_source == "Paste Code Manually":
+            manual_code = st.text_area("Paste Function Code:", placeholder="estimate_cox <- function(data, threshold) {\n  ...\n}", key="manual_pasted_code")
+        elif code_source == "Upload R/txt File":
+            code_file = st.file_uploader("Upload Function Code File:", type=["R", "r", "txt"], key="manual_uploaded_code_file")
+            if code_file is not None:
+                try:
+                    manual_code = code_file.read().decode("utf-8", errors="ignore")
+                except Exception as e:
+                    st.error(f"Error reading file: {str(e)}")
+                    
+        add_btn = st.button("➕ Add Function to List", type="primary", use_container_width=True)
+        if add_btn:
+            if not new_fn_name.strip():
+                st.error("Function name cannot be empty.")
+            else:
+                cleaned_name = new_fn_name.strip()
+                # Check if already added
+                exists = False
+                for fn in st.session_state.added_functions:
+                    if fn["name"] == cleaned_name:
+                        exists = True
+                        break
+                if not exists:
+                    st.session_state.added_functions.append({
+                        "name": cleaned_name,
+                        "description": new_fn_desc.strip(),
+                        "parameters": new_fn_params.strip(),
+                        "usage": new_fn_usage.strip(),
+                        "returns": new_fn_returns.strip(),
+                        "code": manual_code,
+                        "mapped_package": mapped_package.strip(),
+                        "source": "Manually Added"
+                    })
+                    st.success(f"Added function: `{cleaned_name}`")
+                    st.rerun()
+                else:
+                    st.warning("Function already exists in the manually added list.")
+                        
+        # Display listed functions
+        st.markdown("### 🔎 Listed Functions")
+        
+        grouped_funcs = {}
+        
+        # From custom packages info
+        for info in st.session_state.custom_packages_info:
+            pkg_name = info.get("name", "Unknown Package")
+            pkg_type = info.get("type", "package")
+            funcs = info.get("functions", [])
+            docs = info.get("function_docs", {})
+            codes = info.get("function_codes", {})
+            params = info.get("function_params", {})
+            usage = info.get("function_usage", {})
+            
+            source_header = f"📦 Package: {pkg_name}" if pkg_type in ["package", "github_package"] else f"📄 Script: {pkg_name}"
+            grouped_funcs[source_header] = []
+            
+            for fn in funcs:
+                base = fn.split("(")[0].strip()
+                desc = docs.get(base, docs.get(fn, ""))
+                
+                # Fetch code details
+                fn_code = codes.get(fn, "")
+                fn_params = params.get(fn, "")
+                if not fn_params:
+                    fn_params = params.get(base, "")
+                fn_usage = usage.get(fn, "")
+                if not fn_usage:
+                    fn_usage = usage.get(base, "")
+                
+                grouped_funcs[source_header].append({
+                    "name": fn,
+                    "description": desc,
+                    "parameters": fn_params,
+                    "usage": fn_usage,
+                    "code": fn_code,
+                    "mapped_package": pkg_name if pkg_type in ["package", "github_package"] else "",
+                    "source": pkg_type.upper()
+                })
+                
+        # From manually added
+        if st.session_state.added_functions:
+            source_header = "➕ Manually Added Functions"
+            grouped_funcs[source_header] = []
+            for fn in st.session_state.added_functions:
+                grouped_funcs[source_header].append({
+                    "name": fn["name"],
+                    "description": fn.get("description", ""),
+                    "parameters": fn.get("parameters", ""),
+                    "usage": fn.get("usage", ""),
+                    "code": fn.get("code", ""),
+                    "mapped_package": fn.get("mapped_package", ""),
+                    "source": "Manually Added"
+                })
+                
+        if not grouped_funcs:
+            st.info("No functions currently registered. Upload files or use 'Add Function' form.")
+        else:
+            for source, funcs in grouped_funcs.items():
+                if funcs:
+                    st.markdown(f"#### {source}")
+                    for idx, fn in enumerate(funcs):
+                        display_label = f"⚙️ `{fn['name']}`"
+                        if fn.get("mapped_package"):
+                            display_label = f"📦 {fn['mapped_package']}::`{fn['name']}`"
+                            
+                        with st.expander(display_label, expanded=False):
+                            if fn.get("mapped_package"):
+                                st.markdown(f"**Mapped R Package:** `{fn['mapped_package']}`")
+                            
+                            if fn['description']:
+                                st.markdown(f"**Description:** {fn['description']}")
+                            else:
+                                st.markdown("*No description available.*")
+                                
+                            if fn.get("parameters"):
+                                st.markdown("**Parameters:**")
+                                st.text(fn["parameters"])
+                                
+                            if fn.get("usage"):
+                                st.markdown("**Usage:**")
+                                st.code(fn["usage"])
+                                
+                            if fn.get("code"):
+                                st.markdown("**Source Code:**")
+                                st.code(fn["code"], language="r")
+                            
+                            if fn['source'] == "Manually Added":
+                                if st.button("🗑️ Remove Function", key=f"del_fn_{source}_{idx}"):
+                                    st.session_state.added_functions = [f for f in st.session_state.added_functions if f["name"] != fn["name"]]
+                                    st.rerun()
+
+    # Step 1 Navigation
+    st.markdown("---")
+    col_prev, col_next = st.columns([1, 1])
+    with col_next:
+        if st.button("Next: App Structure & Mapping ➡️", type="primary", use_container_width=True):
+            st.session_state.step = 2
+            st.rerun()
+
+# ---------------------------------------------------------------------------
+# STEP 2: APP STRUCTURE & FUNCTION MAPPING
+# ---------------------------------------------------------------------------
+elif step == 2:
+    # Gather all available functions
+    all_available_functions = []
+    for info in st.session_state.custom_packages_info:
+        for fn in info.get("functions", []):
+            if fn not in all_available_functions:
+                all_available_functions.append(fn)
+    for fn in st.session_state.added_functions:
+        if fn["name"] not in all_available_functions:
+            all_available_functions.append(fn["name"])
+            
+    col_structure, col_mapping = st.columns([1, 1])
     
-    # Package selection
-    st.markdown("### 📦 Packages")
-    
-    # Run auto-extraction on current prompt
-    detected = extract_packages(user_prompt) if user_prompt else []
-    
-    # Display detected packages
-    if detected:
-        st.markdown("**Auto-detected packages:**")
-        html_tags = "".join([f'<span class="package-tag">{pkg}</span>' for pkg in detected])
-        st.markdown(html_tags, unsafe_allow_html=True)
-    
-    # Manual checklist
+    with col_structure:
+        st.markdown("### 📄 Page & Sub-page Configuration")
+        num_pages = st.number_input(
+            "Number of main pages/tabs:",
+            min_value=1,
+            max_value=20,
+            value=st.session_state.get("num_pages_val", 2),
+            step=1,
+            key="num_pages_val"
+        )
+        
+        pages_config = {}
+        
+        for p_idx in range(num_pages):
+            st.markdown("---")
+            st.markdown(f"##### 📁 Page {p_idx + 1}")
+            
+            page_title = st.text_input(
+                f"Page {p_idx + 1} Name",
+                value=f"Page {p_idx + 1}",
+                key=f"page_title_val_{p_idx}"
+            )
+            
+            num_subs = st.number_input(
+                f"Number of sub-pages for '{page_title}'",
+                min_value=0,
+                max_value=10,
+                value=0,
+                step=1,
+                key=f"num_subs_val_{p_idx}"
+            )
+            
+            pages_config[page_title] = {
+                "sub_pages": {}
+            }
+            
+            if num_subs > 0:
+                for s_idx in range(num_subs):
+                    sub_title = st.text_input(
+                        f"  Sub-page {s_idx + 1} Name",
+                        value=f"{page_title} Sub {s_idx + 1}",
+                        key=f"sub_title_val_{p_idx}_{s_idx}"
+                    )
+                    # Placeholder for mapped functions
+                    pages_config[page_title]["sub_pages"][sub_title] = []
+            else:
+                pages_config[page_title]["mapped_functions"] = []
+                
+    with col_mapping:
+        st.markdown("### 🔗 Function Mapping")
+        st.caption("Map custom functions to load and display on each page/sub-page.")
+        
+        if not all_available_functions:
+            st.warning("⚠️ No custom/loaded functions are registered from Step 1. You can continue, and the AI will generate placeholder tabs and charts, or you can map standard code.")
+            
+        # Dynamic Multiselect mapping using index-based keys for stable session states
+        for p_idx, (page_name, config) in enumerate(pages_config.items()):
+            st.markdown(f"##### 🗂️ {page_name}")
+            sub_pages = config.get("sub_pages", {})
+            if sub_pages:
+                for s_idx, sub_name in enumerate(sub_pages.keys()):
+                    mapped_funcs = st.multiselect(
+                        f"Functions for '{sub_name}':",
+                        options=all_available_functions,
+                        key=f"mapped_val_{p_idx}_{s_idx}"
+                    )
+                    pages_config[page_name]["sub_pages"][sub_name] = mapped_funcs
+            else:
+                mapped_funcs = st.multiselect(
+                    f"Functions for '{page_name}':",
+                    options=all_available_functions,
+                    key=f"mapped_val_{p_idx}"
+                )
+                pages_config[page_name]["mapped_functions"] = mapped_funcs
+                
+    # Layout and Themes options
+    st.markdown("---")
+    st.markdown("### 🎨 App Presentation & Package Settings")
+    col_lay, col_theme = st.columns(2)
+    with col_lay:
+        layout_style = st.selectbox(
+            "Layout style:",
+            options=[
+                "Auto (let the AI decide)",
+                "bslib dashboard — page_sidebar (filters left, content right)",
+                "bslib navbar tabs — page_navbar (multiple top tabs)",
+                "bslib cards grid — layout_columns / card()",
+                "Classic fluidPage + sidebarLayout",
+                "shinydashboard (header / sidebar / body)",
+            ],
+            index=0,
+            key="layout_style_val"
+        )
+    with col_theme:
+        ui_theme = st.selectbox(
+            "Theme (bslib bootswatch):",
+            options=["Auto / default", "flatly", "cosmo", "minty", "darkly", "cerulean", "journal", "lux", "sandstone"],
+            index=0,
+            key="ui_theme_val"
+        )
+        
+    st.markdown("##### 📦 Package Dependencies")
     selected_packages = st.multiselect(
-        "Manually specify packages to load/use:",
+        "Standard R packages to load/use:",
         options=sorted(COMMON_PACKAGES),
-        default=detected,
-        help="Select extra packages you want to guarantee are loaded in your shiny application."
+        default=["shiny", "bslib"] if "shiny" in COMMON_PACKAGES else [],
+        key="selected_packages_val"
     )
-    
-    # Text input for other custom/custom CRAN/Bioconductor packages
-    custom_packages_str = st.text_input(
-        "Additional packages (comma-separated):",
-        placeholder="e.g. survival, lme4, BiocManager"
-    )
-    
-    custom_packages = [p.strip() for p in custom_packages_str.split(",") if p.strip()]
-    
-    # 📁 Upload Custom R Packages / Scripts
-    st.markdown("### 📁 Upload Custom R Packages & Scripts")
-    uploaded_files = st.file_uploader(
-        "Upload personal R packages (.zip, .tar.gz) or custom scripts (.R) to include in context:",
-        type=["zip", "tar.gz", "R", "r"],
-        accept_multiple_files=True
-    )
-    
-    # 🐙 Import Custom R Packages from GitHub
-    st.markdown("### 🐙 Import R Packages from GitHub")
-    github_urls_str = st.text_area(
-        "Enter GitHub repository URLs (one per line or comma-separated):",
-        placeholder="e.g. https://github.com/r-lib/clipr\nhttps://github.com/r-lib/gargle",
+    custom_packages_str = st.text_area(
+        "Custom CRAN/Bioconductor packages to load (one per line or comma-separated):",
+        placeholder="e.g. survival\nlme4\nBiocManager",
+        key="custom_packages_str_val",
         height=100
     )
     
-    custom_packages_info = []
+    # Store finalized structural config in session state
+    st.session_state.pages_config = pages_config
     
-    # Process uploaded files
-    if uploaded_files:
-        for uploaded_file in uploaded_files:
-            file_name = uploaded_file.name
-            file_bytes = uploaded_file.read()
+    # Navigation
+    st.markdown("---")
+    col_prev, col_next = st.columns([1, 1])
+    with col_prev:
+        if st.button("⬅️ Back to Upload & Source", use_container_width=True):
+            st.session_state.step = 1
+            st.rerun()
+    with col_next:
+        if st.button("Next: Review & Generate ➡️", type="primary", use_container_width=True):
+            st.session_state.step = 3
+            st.rerun()
+
+# ---------------------------------------------------------------------------
+# STEP 3: REVIEW & CODE GENERATION
+# ---------------------------------------------------------------------------
+elif step == 3:
+    st.markdown("### 🚀 3. Compile and Generate R Shiny Code")
+    
+    # Retrieve configuration and selection variables
+    layout_style = st.session_state.get("layout_style_val", "Auto (let the AI decide)")
+    ui_theme = st.session_state.get("ui_theme_val", "Auto / default")
+    selected_packages = st.session_state.get("selected_packages_val", [])
+    custom_packages_str = st.session_state.get("custom_packages_str_val", "")
+    custom_packages = [p.strip() for p in re.split(r"[,\n]+", custom_packages_str) if p.strip()]
+    
+    col_gen_input, col_gen_output = st.columns([1, 1])
+    
+    with col_gen_input:
+        user_custom_notes = st.text_area(
+            "Describe the application requirements or styling guidelines (optional):",
+            value=st.session_state.get("app_prompt_val", ""),
+            placeholder="e.g. Add sliders to control thresholds, use a modern dark palette, add reactive plots using plotly.",
+            height=150,
+            key="app_prompt_val"
+        )
+        
+        # Build prompt
+        prompt_parts = []
+        prompt_parts.append("Generate a complete, single-file R Shiny application structure.")
+        
+        # Layout details
+        prompt_parts.append("\n### APPLICATION PAGE STRUCTURE:")
+        if not layout_style.startswith("Auto"):
+            prompt_parts.append(f"- Layout Style: {layout_style}")
+        if not ui_theme.startswith("Auto"):
+            prompt_parts.append(f"- Apply the bslib bootswatch theme '{ui_theme}' via bs_theme(bootswatch = \"{ui_theme}\").")
             
-            if file_name.endswith(".zip"):
-                info = parse_zip_package(file_bytes)
-                info["filename"] = file_name
-                custom_packages_info.append(info)
-            elif file_name.endswith(".tar.gz") or file_name.endswith(".tgz"):
-                info = parse_tar_package(file_bytes)
-                info["filename"] = file_name
-                custom_packages_info.append(info)
-            elif file_name.endswith(".R") or file_name.endswith(".r"):
-                file_content = file_bytes.decode("utf-8", errors="ignore")
-                info = parse_r_script(file_content, file_name)
-                custom_packages_info.append(info)
+        # Pages details
+        pages_config = st.session_state.get("pages_config", {})
+        for page_name, config in pages_config.items():
+            sub_pages = config.get("sub_pages", {})
+            if sub_pages:
+                prompt_parts.append(f"- Page: '{page_name}' containing sub-pages:")
+                for sub_name, funcs in sub_pages.items():
+                    func_str = ", ".join([f"`{f}`" for f in funcs]) if funcs else "none"
+                    prompt_parts.append(f"  - Sub-page: '{sub_name}' (uses functions: {func_str})")
+            else:
+                funcs = config.get("mapped_functions", [])
+                func_str = ", ".join([f"`{f}`" for f in funcs]) if funcs else "none"
+                prompt_parts.append(f"- Page: '{page_name}' (uses functions: {func_str})")
                 
-    # Process GitHub URLs
-    if github_urls_str:
-        # Split by comma or newline
-        urls = re.split(r"[,\n]+", github_urls_str)
-        github_urls = [u.strip() for u in urls if u.strip()]
-        
-        for url in github_urls:
-            owner, repo, branch = parse_github_url(url)
-            if owner and repo:
-                with st.spinner(f"Fetching {owner}/{repo} details from GitHub..."):
-                    info = get_cached_github_package(owner, repo, branch, github_token)
-                    info["url"] = url
-                    custom_packages_info.append(info)
-            else:
-                custom_packages_info.append({
-                    "name": url,
-                    "type": "github_package",
-                    "url": url,
-                    "error": f"Invalid GitHub URL format: '{url}'"
-                })
-        
-    # ------------------------------------------------------------------
-    # NEW: Interactive per-function selection.
-    # Instead of just previewing everything, let the user SEE each exported
-    # function with its description and CHOOSE which ones to feed to the LLM.
-    # ------------------------------------------------------------------
-    selected_functions_map = {}   # {package_key: [chosen function names]}
-    if custom_packages_info:
-        st.markdown("### 🔎 Choose Functions to Use")
-        st.caption("Pick exactly which functions from each package/script the AI is allowed to use. Descriptions are shown below each selector.")
-        for idx, info in enumerate(custom_packages_info):
-            # Stable key for widget state across reruns
-            pkg_key = info.get("url") or info.get("filename") or f"{info.get('name','pkg')}_{idx}"
-
-            if info.get("type") == "script":
-                st.markdown(f"📄 **Script File:** `{info['name']}`")
-            elif info.get("type") == "github_package":
-                if "error" in info:
-                    st.markdown(f"❌ **GitHub Package error (`{info['name']}`):** {info['error']}")
-                    st.markdown("---")
+        # Required packages
+        all_packages = list(set(selected_packages + custom_packages))
+        if all_packages:
+            prompt_parts.append(f"\n### REQUIRED R PACKAGES:\nLoad and use these R packages at the top: {', '.join(all_packages)}")
+            
+        # Custom source package / script details
+        custom_pkg_text = ""
+        if st.session_state.custom_packages_info:
+            custom_pkg_text = "\n### USER-SELECTED CUSTOM R PACKAGES & FUNCTIONS:\n"
+            for idx, info in enumerate(st.session_state.custom_packages_info):
+                if info.get("type") == "github_package" and "error" in info:
                     continue
-                st.markdown(f"🐙 **GitHub Package:** [{info['name']}]({info.get('url','')})")
+                pkg_key = info.get("url") or info.get("filename") or f"{info.get('name','pkg')}_{idx}"
+                
+                if info.get("type") == "script":
+                    custom_pkg_text += f"\nScript File: `{info['name']}`\n"
+                else:
+                    custom_pkg_text += f"\nPackage Name: `{info['name']}`\nDescription: {info.get('description', '')}\n"
+                    
+            custom_pkg_text += "\nWhen generating the R Shiny application code:\n- If a custom script is provided, advise sourcing it (e.g. source('script.R')) in comments to call custom functions.\n- Call custom functions reactively where mapped.\n- These are custom/non-CRAN packages: do NOT guess their function signatures, argument names, or argument types. Use only what the FUNCTIONS SPECIFICATION below provides; if a signature is missing, mark the call with a '# WARNING: UNVERIFIED CALL' comment advising the user to check formals(pkg::fn) and ?pkg::fn."
+            prompt_parts.append(custom_pkg_text)
+            
+        # Function specifications details (signatures, descriptions, code, params, usage)
+        used_functions = set()
+        for page_name, config in pages_config.items():
+            sub_pages = config.get("sub_pages", {})
+            if sub_pages:
+                for sub_name, funcs in sub_pages.items():
+                    used_functions.update(funcs)
             else:
-                st.markdown(f"📦 **R Package:** `{info['name']}` (from `{info.get('filename','')}`)")
+                used_functions.update(config.get("mapped_functions", []))
+                
+        if used_functions:
+            NOT_PROVIDED = "NOT PROVIDED"
+            func_desc_map = {}
+            func_params_map = {}
+            func_sig_map = {}
+            func_example_map = {}
+            func_returns_map = {}
+            func_code_map = {}
+            func_pkg_map = {}
 
-            if info.get("description"):
-                st.caption(info["description"])
+            for info in st.session_state.custom_packages_info:
+                pkg_name = info.get("name", "")
+                pkg_type = info.get("type", "")
+                docs = info.get("function_docs", {})
+                codes = info.get("function_codes", {})
+                params = info.get("function_params", {})
+                usage = info.get("function_usage", {})
+                signatures = info.get("function_signatures", {})
+                examples = info.get("function_examples", {})
+                returns = info.get("function_returns", {})
 
-            functions = info.get("functions", [])
-            details = info.get("function_details") or [{"name": f, "description": ""} for f in functions]
+                for fn in info.get("functions", []):
+                    base = re.split(r"\(", fn, 1)[0].strip()
+                    func_desc_map[fn] = docs.get(base, docs.get(fn, ""))
+                    func_params_map[fn] = params.get(fn, params.get(base, ""))
+                    # Prefer the real source formals; fall back to Rd \usage text.
+                    src_sig = signatures.get(base, signatures.get(fn, ""))
+                    if src_sig:
+                        func_sig_map[fn] = f"{base}({src_sig})"
+                    else:
+                        func_sig_map[fn] = usage.get(fn, usage.get(base, ""))
+                    func_example_map[fn] = examples.get(fn, examples.get(base, ""))
+                    func_returns_map[fn] = returns.get(fn, returns.get(base, ""))
+                    func_code_map[fn] = codes.get(fn, codes.get(base, ""))
+                    if pkg_type in ["package", "github_package"]:
+                        func_pkg_map[fn] = pkg_name
 
-            if functions:
-                st.caption(f"Found **{len(functions)}** functions. Select the ones you want to use:")
-                chosen = st.multiselect(
-                    "Functions to include:",
-                    options=functions,
-                    default=functions,
-                    key=f"funcsel_{pkg_key}",
-                    label_visibility="collapsed",
-                )
-                selected_functions_map[pkg_key] = chosen
+            for fn in st.session_state.added_functions:
+                name = fn["name"]
+                func_desc_map[name] = fn.get("description", "")
+                func_params_map[name] = fn.get("parameters", "")
+                # Manual entries put the signature in the name ("fn(arg1, arg2)")
+                func_sig_map[name] = name if "(" in name else ""
+                func_example_map[name] = fn.get("usage", "")
+                func_returns_map[name] = fn.get("returns", "")
+                func_code_map[name] = fn.get("code", "")
+                func_pkg_map[name] = fn.get("mapped_package", "")
 
-                # Show name -> description so the choice is informed
-                with st.expander(f"ℹ️ Function descriptions ({info['name']})", expanded=False):
-                    for d in details:
-                        desc = d.get("description") or "_No description available._"
-                        st.markdown(f"- `{d['name']}` — {desc}")
+            def _fn_base(f):
+                return re.split(r"\(", f, 1)[0].strip()
+
+            # Upstream dependencies: other functions of the same package that this
+            # function's docs, example, or source body reference
+            def detect_dependencies(fn):
+                deps = []
+                search_text = "\n".join([
+                    func_params_map.get(fn, ""), func_sig_map.get(fn, ""),
+                    func_example_map.get(fn, ""), func_code_map.get(fn, ""),
+                ])
+                fn_base = _fn_base(fn)
+                for other in func_desc_map:
+                    other_base = _fn_base(other)
+                    if other == fn or other_base == fn_base:
+                        continue
+                    if func_pkg_map.get(other, "") != func_pkg_map.get(fn, ""):
+                        continue
+                    pat_call = r"\b" + re.escape(other_base) + r"\s*\("
+                    pat_ref = r"(?:by|of|from)\s+`?" + re.escape(other_base) + r"`?\b"
+                    if re.search(pat_call, search_text) or re.search(pat_ref, search_text):
+                        deps.append(other)
+                return deps
+
+            prompt_parts.append("\n### FUNCTIONS SPECIFICATION (Implement and display outputs for these mapped functions):\nEach block below carries the function's real API extracted from the package (signature, source, runnable example, return value, upstream dependencies). Fields marked NOT PROVIDED could not be extracted — the USAGE INSTRUCTIONS after the blocks say how to handle them.")
+            for fn in sorted(used_functions):
+                desc = func_desc_map.get(fn, "")
+                pkg = func_pkg_map.get(fn, "")
+                params = func_params_map.get(fn, "").strip()
+                sig = func_sig_map.get(fn, "").strip()
+                example = func_example_map.get(fn, "").strip()
+                returns_val = func_returns_map.get(fn, "").strip()
+                code = func_code_map.get(fn, "").strip()
+
+                func_prompt = f"- Function Name: `{fn}`\n"
+                if pkg:
+                    func_prompt += f"  - Maps to R package: `{pkg}` (so call it as `{pkg}::{fn.split('(')[0].strip()}` or ensure library({pkg}) is called)\n"
+                if desc:
+                    func_prompt += f"  - Mini Description: {desc}\n"
+                func_prompt += f"  - Signature (formals): {sig if sig else NOT_PROVIDED}\n"
+                if params:
+                    func_prompt += f"  - Parameters (documented arguments): {params}\n"
+                if code:
+                    func_prompt += f"  - Source / Reference Implementation:\n  ```r\n{code}\n  ```\n"
+                else:
+                    func_prompt += f"  - Source / Reference Implementation: {NOT_PROVIDED}\n"
+                if example:
+                    func_prompt += f"  - Full Example (runnable):\n  ```r\n{example}\n  ```\n"
+                else:
+                    func_prompt += f"  - Full Example (runnable): {NOT_PROVIDED}\n"
+                func_prompt += f"  - Returns: {returns_val if returns_val else NOT_PROVIDED}\n"
+
+                deps = detect_dependencies(fn)
+                if deps:
+                    func_prompt += "  - Dependency Functions (upstream functions this one needs):\n"
+                    for dep in deps:
+                        dep_sig = func_sig_map.get(dep, "").strip()
+                        dep_code = func_code_map.get(dep, "").strip()
+                        dep_ex = func_example_map.get(dep, "").strip()
+                        dep_ret = func_returns_map.get(dep, "").strip()
+                        func_prompt += f"    - `{dep}`:\n"
+                        func_prompt += f"      - Signature (formals): {dep_sig if dep_sig else NOT_PROVIDED}\n"
+                        if dep in used_functions and (dep_code or dep_ex):
+                            func_prompt += "      - Source / Full Example: see this function's own block in this specification\n"
+                        else:
+                            if dep_code:
+                                func_prompt += f"      - Source / Reference Implementation:\n      ```r\n{dep_code}\n      ```\n"
+                            else:
+                                func_prompt += f"      - Source / Reference Implementation: {NOT_PROVIDED}\n"
+                            if dep_ex:
+                                func_prompt += f"      - Full Example (runnable):\n      ```r\n{dep_ex}\n      ```\n"
+                            else:
+                                func_prompt += f"      - Full Example (runnable): {NOT_PROVIDED}\n"
+                        func_prompt += f"      - Returns: {dep_ret if dep_ret else NOT_PROVIDED}\n"
+                else:
+                    func_prompt += f"  - Dependency Functions: {NOT_PROVIDED} (none auto-detected — re-check the parameter descriptions and example above for objects produced by other package functions)\n"
+                prompt_parts.append(func_prompt)
+
+            prompt_parts.append("""### FUNCTIONS SPECIFICATION USAGE INSTRUCTIONS:
+1. When Source / Reference Implementation is provided, treat it as the HIGHEST-AUTHORITY source — above the Parameters prose and above the Signature line. Read the body to determine: exact argument names and defaults, how each argument is consumed (e.g. whether a hazard argument is called as a function, integrated, or indexed as a vector), the class and fields of the returned object, and any internal preconditions (like a setting that must be present for a downstream function to work).
+2. When building a page, generate calls that match how the source actually uses arguments, not how the description phrases them. If the body integrates or vectorizes over an argument, supply that argument in the form the body expects. If the body reads specific fields off an input object, ensure the upstream constructor call produces those fields.
+3. Preserve the object flow the code reveals. If an endpoint's body reads fields written by an upstream constructor, generate the full constructor -> object -> endpoint chain using both functions' real signatures, with any required settings (such as show.setting = "Y") passed on the constructor call itself.
+4. Source is for UNDERSTANDING, not reimplementation. The Source / Reference Implementation is provided only so you can read a function's arguments, object flow, and preconditions. NEVER reimplement, split, or copy from it — do not lift sections, loops, or plot calls out of a function body into the app. Call the mapped function as a single BLACK BOX and handle only its return value or its side effects. If the body contains multiple internal steps (several plots, several computations), those are internal to that one call, not separate outputs to expose as separate panels.
+5. Match the OUTPUT WRAPPER to the function's output mode, which you determine from Source and Returns:
+   - Draws base-R graphics as a side effect (body calls plot(), lines(), abline(), etc. and returns nothing or invisibly): call it ONCE inside ONE renderPlot on one device. If the body produces multiple base plots, set par(mfrow = c(rows, cols)) sized to the number of plots, capture and restore par with on.exit(), and give the single plotOutput a height large enough for the grid. Do NOT create one panel per internal plot.
+   - Returns a ggplot object: capture it and print() it in renderPlot, or pass it to the appropriate ggplot output. One returned object, one output.
+   - Returns a list of plot objects or a combined object (patchwork/grid): render according to that structure, still from the single returned value — do not re-derive the pieces yourself.
+   - Output mode unclear (Returns is NOT PROVIDED and the body is truncated): do NOT guess a decomposition. Call the function once into a single output and add a comment noting the output mode is unverified and the user should confirm whether it draws directly, returns a plot object, or returns a list.
+   GOVERNING PRINCIPLE: the number of outputs in the app is determined by the number of times you CALL mapped functions, not by the number of plots or steps inside those functions. One mapped function call produces one output region unless the function's documented return value is explicitly a collection meant to be shown separately.
+6. UNDOCUMENTED INTERNAL HELPERS signal an unverified object contract. A mapped function's body may call a helper that is NOT documented in the spec, on its own input object (e.g. `nph = f.extract(nphDesign)` at the top of display.nphDesign). The fields that helper reads off the object are a HIDDEN CONTRACT: the object from the upstream constructor must contain them, but that contract is not written down. Do NOT try to reconstruct which fields the helper needs, and do NOT trim, reshape, or "optimize" the constructor call to only the fields you think are used. Instead, replicate the documented constructor example EXACTLY as given and assume its output is a compatible object. Add a comment naming the undocumented helper as an unverified internal dependency, e.g.: `# NOTE: display.nphDesign calls f.extract() internally; the object from finalize.nphDesign is assumed compatible. Verify with str() on the constructor output if this errors.` Reason: when an endpoint reads its input through an undocumented extractor, a technically-correct constructor call can still produce an object that fails deep inside the black box with an error that gives no hint of the real cause. Constructor fidelity is the only defense — replicate the example rather than reasoning about internals.
+7. VALIDATE LENGTHS of related vector inputs before calling. When the source shows multiple arguments that must have matching or related lengths (revealed by the body indexing them together, e.g. `alpha[i]`, `T[j]`, or derived relationships like `K = length(f.ws)` and `timing = targetEvents/targetEvents[K]`), validate those lengths in the server with `shiny::validate()` + `need()` and show a clear message BEFORE making the call — do not pass mismatched vectors into the function. When an input arrives as comma-separated text (analysis times, alpha values), parse it to numeric explicitly and check BOTH that parsing succeeded (no NAs) AND that the resulting length matches the related arguments; never pass unparsed strings or length-mismatched vectors into a mapped function. Reason: a length mismatch among parallel vector arguments detonates inside the function as a "wrong length" or "length zero" error that is hard to trace back to the input. Guarding lengths at the boundary turns an opaque internal crash into a clear user-facing message.
+8. If Signature and Source are both NOT PROVIDED for a required function (including a Dependency Function), do NOT invent them. A Source body that is TRUNCATED (cut off mid-function) counts as NOT PROVIDED for any function the app would call DIRECTLY — apply the same handling. Mark the call `# WARNING: UNVERIFIED CALL`, name the specific function, and tell the user to run `formals(pkg::fn)`, `print(pkg::fn)`, and `?pkg::fn` and paste the FULL body back. A function is only safe to generate as verified when its real signature or complete source was supplied. (A truncated body IS still usable for a function that is only an internal dependency the app never calls directly — see rule 6.)
+9. All prior rules remain in force: exact argument names/types, replicate documented examples over prose-built calls, vectorize functions passed to numerical routines to return length(t) values when the source confirms the argument is function-valued, and every function in the call chain must have a verified signature before the app is complete.""")
+                
+        # Custom requirements
+        if user_custom_notes and user_custom_notes.strip():
+            prompt_parts.append(f"\n### USER ADDITIONAL REQUIREMENTS:\n{user_custom_notes.strip()}")
+            
+        llm_prompt = "\n".join(prompt_parts)
+        
+        # Expandable prompt preview
+        with st.expander("🔍 Preview Compiled LLM Prompt", expanded=False):
+            st.code(llm_prompt, language="markdown")
+            
+        # Generate code button
+        generate_btn = st.button("🚀 Generate R Shiny Code", type="primary", use_container_width=True)
+        
+        if generate_btn:
+            if provider != "Ollama" and not api_key:
+                st.error(f"Please provide an API Key for {provider} in the sidebar or in your `.env` file.")
             else:
-                st.markdown("_No functions detected._")
-                selected_functions_map[pkg_key] = []
-            st.markdown("---")
-
-    # ------------------------------------------------------------------
-    # NEW: Let the user choose the *form of presentation* (layout / theme /
-    # components) instead of leaving everything to the model.
-    # ------------------------------------------------------------------
-    st.markdown("### 🎨 App Layout & Presentation")
-    layout_style = st.selectbox(
-        "Layout style:",
-        options=[
-            "Auto (let the AI decide)",
-            "bslib dashboard — page_sidebar (filters left, content right)",
-            "bslib navbar tabs — page_navbar (multiple top tabs)",
-            "bslib cards grid — layout_columns / card()",
-            "Classic fluidPage + sidebarLayout",
-            "shinydashboard (header / sidebar / body)",
-        ],
-        index=0,
-    )
-    ui_theme = st.selectbox(
-        "Theme (bslib bootswatch):",
-        options=["Auto / default", "flatly", "cosmo", "minty", "darkly", "cerulean", "journal", "lux", "sandstone"],
-        index=0,
-    )
-    ui_components = st.multiselect(
-        "Components to include on the page:",
-        options=[
-            "Filter/input sidebar",
-            "Value boxes / KPI cards",
-            "Interactive plot(s)",
-            "Interactive data table (DT/reactable)",
-            "Tabs / multiple pages",
-            "Download button(s)",
-            "Text / summary panel",
-        ],
-        default=[],
-        help="These are passed to the AI as required UI elements. Leave empty to let the AI choose.",
-    )
-
-    # Button to generate code
-    generate_btn = st.button("🚀 Generate R Shiny Code")
-
-# Main Page Outputs
-with col_output:
-    st.markdown("### 💻 Generated R Shiny App Code")
-    
-    if generate_btn:
-        # Input Validation
-        if not user_prompt.strip():
-            st.error("Please enter a prompt first describing what app to build.")
-        elif provider != "Ollama" and not api_key:
-            st.error(f"Please provide an API Key for {provider} in the sidebar or in your `.env` file.")
-        else:
-            with st.spinner("Analyzing prompt and generating R code using the R Shiny Knowledge Base..."):
-                try:
-                    # 1. Load the knowledge base contents
-                    kb_content = load_knowledge_base()
-                    
-                    # 2. Build system and prompt
-                    all_packages = list(set(selected_packages + custom_packages))
-                    package_inst = ""
-                    if all_packages:
-                        package_inst = f"\n- Load and use these R packages: {', '.join(all_packages)}\n"
-                    
-                    custom_pkg_text = ""
-                    if custom_packages_info:
-                        custom_pkg_text = "\n### USER-SELECTED CUSTOM R PACKAGES & FUNCTIONS:\n"
-                        for idx, info in enumerate(custom_packages_info):
-                            if info.get("type") == "github_package" and "error" in info:
-                                continue
-                            pkg_key = info.get("url") or info.get("filename") or f"{info.get('name','pkg')}_{idx}"
-                            # Only the functions the user actually selected
-                            chosen = selected_functions_map.get(pkg_key, info.get("functions", []))
-                            docs = info.get("function_docs", {})
-
-                            def _doc_for(fn):
-                                base = re.split(r"\(", fn, 1)[0].strip()
-                                return docs.get(base, docs.get(fn, ""))
-
-                            if info.get("type") == "script":
-                                custom_pkg_text += f"\nScript File: `{info['name']}`\nSelected Functions (use ONLY these):\n"
-                            else:
-                                custom_pkg_text += f"\nPackage Name: `{info['name']}`\nDescription: {info.get('description', '')}\nSelected Functions (use ONLY these):\n"
-                            if chosen:
-                                for func in chosen:
-                                    d = _doc_for(func)
-                                    custom_pkg_text += f"- `{func}`" + (f" — {d}\n" if d else "\n")
-                            else:
-                                custom_pkg_text += "- (user selected no specific functions)\n"
-                        custom_pkg_text += """
-When generating the R Shiny application code:
-- If a package from this list is requested or relevant, load it using library(package_name). Prefer the user-selected functions above; do not invent other functions from these packages.
-- If a custom script is provided, write appropriate comments to advise the user to source the script (e.g., source("script_name.R")) to access those functions, and write code that utilizes those functions.
-"""
-
-                    # NEW: presentation / layout instructions chosen by the user
-                    presentation_text = ""
-                    layout_lines = []
-                    if layout_style and not layout_style.startswith("Auto"):
-                        layout_lines.append(f"- Use this layout style: {layout_style}.")
-                    if ui_theme and not ui_theme.startswith("Auto"):
-                        layout_lines.append(f"- Apply the bslib bootswatch theme '{ui_theme}' via bs_theme(bootswatch = \"{ui_theme}\").")
-                    if ui_components:
-                        layout_lines.append("- The page MUST include these components: " + ", ".join(ui_components) + ".")
-                    if layout_lines:
-                        presentation_text = "\n### USER-REQUESTED PRESENTATION / LAYOUT:\n" + "\n".join(layout_lines) + "\n"
-
-                    
-                    system_instruction = f"""You are a senior R Shiny developer.
+                with st.spinner("Analyzing structures and generating R Shiny application..."):
+                    try:
+                        kb_content = load_knowledge_base()
+                        
+                        system_instruction = f"""You are a senior R Shiny developer.
 Your task is to write a high-quality R Shiny application based on the user's requirements.
 You MUST strictly follow the conventions, layouts, design patterns, and performance/security guidelines described in the R Shiny Agent Knowledge Base below.
 
 ### R SHINY AGENT KNOWLEDGE BASE:
 {kb_content}
-{custom_pkg_text}
+
 ### EXPLICIT CODING DIRECTIONS:
 1. Always load the required packages at the top of the code (e.g., using `library()`).
 2. Use modern layout packages like `bslib` for styling where appropriate, or as specified in the knowledge base.
 3. Write clean, modular, and reactive code.
-4. Output ONLY the complete R code file content. Do not include markdown code block syntax (like ```r or ```) in your output—output raw R code only. No introductory or concluding text, just valid R code.
+4. VECTORIZATION (critical): any function passed to `integrate()`, `curve()`, `outer()`, `optimize()`, `uniroot()`, or used to compute hazard/survival/density curves MUST return a vector the same length as its input. Wrap constants in `rep(value, length(t))`, use `ifelse()`/`pmin()`/`pmax()` instead of `if`/`else` inside such functions, compute cumulative integrals per time point with `sapply(t_grid, function(tt) integrate(f, 0, tt)$value)`, and extract `$value` from `integrate()` results. Follow ALL rules in Knowledge Base sections 14.4 and 14.5.
+5. CUSTOM PACKAGE APIS (critical): for functions from custom/non-CRAN packages, NEVER guess signatures, argument names, or argument types. Each FUNCTIONS SPECIFICATION block carries the real API: Signature (formals), Parameters, Source / Reference Implementation, Full Example (runnable), Returns, and Dependency Functions. Authority order: Source / Reference Implementation is highest (read the body for exact argument names/defaults, how each argument is consumed, returned object fields, and internal preconditions), then Signature and Full Example, then Parameters prose. Use exact argument names (no renaming, adding, or dropping), exact object flow between functions, and exact argument types (a hazard may be a rate vector + cut points, not a function). Replicate provided example calls rather than constructing calls from prose. If Signature and Source are both NOT PROVIDED for a function, precede your best-guess call with a prominent `# WARNING: UNVERIFIED CALL` comment naming the function and telling the user to run `formals(pkg::fn)`, `print(pkg::fn)`, and `?pkg::fn` and paste the results back. Follow ALL rules in Knowledge Base section 14.6.
+6. DEPENDENCY CHAINS (critical): treat each mapped custom-package function as an ENDPOINT that may require objects built by upstream functions of the same package (e.g. a display function requiring the object from a finalize/constructor function — watch for parameter descriptions like "an object generated by X()" or usage preconditions like "must set arg = value when calling X()"). Every function in that chain is required: generate the full chain constructor -> object -> endpoint, passing any required constructor arguments (like show.setting = "Y") ON the constructor call itself. If a dependency's signature is NOT documented in the FUNCTIONS SPECIFICATION, do not invent it silently — mark that specific call with `# WARNING: UNVERIFIED CALL`, name the undocumented function, state that the app cannot run end to end until its signature is supplied, and include the exact `formals(pkg::fn)` / `?pkg::fn` commands to fix it. Never present a guessed call as working code. Follow ALL rules in Knowledge Base section 14.7.
+7. BLACK-BOX OUTPUT (critical): a mapped function's Source is for understanding only — NEVER reimplement, split, or copy plot/loop/computation code out of its body into the app. Call each mapped function once as a black box and handle only its return value or side effects. The number of app outputs equals the number of mapped-function CALLS, not the number of plots/steps inside them. Match the output wrapper to the function's output mode: base-R side-effect drawing -> one renderPlot on one device (use par(mfrow) + on.exit() for multiple internal plots, never one panel each); returns a ggplot -> print() it in renderPlot; returns a list/patchwork -> render from that structure; unclear -> one output plus a comment that the mode is unverified. Follow ALL rules in Knowledge Base section 14.8.
+8. BOUNDARY CORRECTNESS (critical): because failures hide inside the black box of a called function, the app must be correct at the boundary. (a) If a mapped function's body calls an undocumented helper on its input object (e.g. f.extract(nphDesign)), replicate the documented constructor example EXACTLY — do not trim/reshape the constructor call to fields you think are used — and add a comment naming the helper as an unverified internal dependency. (b) When related vector arguments must share lengths (body indexes them together, or derives K = length(...)), parse any comma-separated text inputs to numeric and validate with shiny::validate()/need() that parsing succeeded and lengths match BEFORE calling. (c) A TRUNCATED source body counts as NOT PROVIDED for any function the app calls directly — apply UNVERIFIED CALL handling. Follow ALL rules in Knowledge Base section 14.9.
+9. Guard every render/reactive on the inputs it reads using `req()` so the app does not error before the user provides inputs.
+10. Output ONLY the complete R code file content. Do not include markdown code block syntax (like ```r or ```) in your output—output raw R code only. No introductory or concluding text, just valid R code.
 """
+                        
+                        # Estimate prompt tokens
+                        prompt_tokens = (len(system_instruction) + len(llm_prompt)) // 4
+                        daily_tokens = get_daily_tokens(st.session_state.username)
+                        token_limit = 500000 if st.session_state.user_plan == "Pro" else 15000
+                        
+                        if daily_tokens >= token_limit:
+                            st.error("⚠️ Cannot generate code: Daily token limit reached. Please upgrade to Pro or wait until tomorrow.")
+                        else:
+                            raw_output = call_llm(
+                                provider=provider,
+                                model_name=model_name,
+                                system_instruction=system_instruction,
+                                prompt=llm_prompt,
+                                api_key=api_key,
+                                ollama_host=ollama_host
+                            )
+                            
+                            # Estimate response tokens and accumulate
+                            response_tokens = len(raw_output) // 4
+                            total_consumed = prompt_tokens + response_tokens
+                            add_tokens(st.session_state.username, total_consumed)
+                            
+                            cleaned_code = clean_r_code(raw_output)
+                            st.session_state.generated_code = cleaned_code
+                            save_current_project()
+                            st.success(f"App code generated successfully! Consumed ~{total_consumed} tokens.")
+                            st.rerun()
+                    except Exception as e:
+                        st.error(f"Failed to generate application code: {str(e)}")
+                        if hasattr(e, 'response') and e.response is not None:
+                            st.code(e.response.text, language="json")
+                            
+    with col_gen_output:
+        if "generated_code" in st.session_state:
+            tab_code, tab_preview = st.tabs(["💻 R Shiny Code", "👁️ Live App Preview"])
+            
+            with tab_code:
+                st.markdown("### 💻 Generated R Shiny Code")
+                st.code(st.session_state.generated_code, language="r")
+                
+                st.download_button(
+                    label="💾 Download app.R",
+                    data=st.session_state.generated_code,
+                    file_name="app.R",
+                    mime="text/plain",
+                    use_container_width=True
+                )
+                
+            with tab_preview:
+                st.markdown("### 👁️ Live Interactive App Preview")
+                if st.session_state.user_plan == "Free":
+                    st.markdown("""
+                    <div style="background-color: #fff3cd; border-left: 5px solid #ffc107; padding: 20px; border-radius: 8px; text-align: center; margin-top: 30px;">
+                        <h3 style="color: #856404; margin-top: 0;">🔒 Pro Feature Required</h3>
+                        <p style="color: #856404;">The <strong>Live Interactive App Preview</strong> allows Pro plan subscribers to test their dashboard widgets and visualize generated code live inside the generator without downloading.</p>
+                        <p style="font-weight: bold; color: #856404;">Please log in as <code>pro_user</code> to access this feature.</p>
+                    </div>
+                    """, unsafe_allow_html=True)
+                else:
+                    pages_config = st.session_state.get("pages_config", {})
+                    if not pages_config:
+                        st.info("No pages or tabs configured in Step 2. Please configure them to view the interactive preview.")
+                    else:
+                        st.markdown("""
+                        <div style="background-color: #f1f3f5; border: 1px solid #dee2e6; padding: 10px; border-radius: 6px; margin-bottom: 20px; font-family: monospace; font-size: 0.9rem; color: #495057;">
+                            🌐 <b>Simulated R Shiny Application Frame</b>
+                        </div>
+                        """, unsafe_allow_html=True)
+                        
+                        layout_style = st.session_state.get("layout_style_val", "Auto (let the AI decide)")
+                        ui_theme = st.session_state.get("ui_theme_val", "Auto / default")
+                        st.caption(f"Theme applied: `{ui_theme}` | Layout: `{layout_style}`")
+                        
+                        # Render simulated pages tabs
+                        page_titles = list(pages_config.keys())
+                        sim_tabs = st.tabs(page_titles)
+                        
+                        for idx, tab in enumerate(sim_tabs):
+                            page_name = page_titles[idx]
+                            config = pages_config[page_name]
+                            
+                            with tab:
+                                st.markdown(f"#### 📁 {page_name}")
+                                
+                                sub_pages = config.get("sub_pages", {})
+                                if sub_pages:
+                                    sub_titles = list(sub_pages.keys())
+                                    sub_tabs = st.tabs(sub_titles)
+                                    
+                                    for s_idx, s_tab in enumerate(sub_tabs):
+                                        sub_name = sub_titles[s_idx]
+                                        funcs = sub_pages[sub_name]
+                                        with s_tab:
+                                            st.markdown(f"##### 📄 {sub_name}")
+                                            if not funcs:
+                                                st.info("No functions mapped to this sub-page.")
+                                            else:
+                                                for fn in funcs:
+                                                    render_simulated_function(fn)
+                                else:
+                                    funcs = config.get("mapped_functions", [])
+                                    if not funcs:
+                                        st.info("No functions mapped to this page.")
+                                    else:
+                                        for fn in funcs:
+                                            render_simulated_function(fn)
+        else:
+            st.info("Ensure Step 1 and 2 are filled, then click 'Generate R Shiny Code' to view results.")
+            
+    # Step 3 Navigation
+    st.markdown("---")
+    if st.button("⬅️ Back to App Structure", use_container_width=True):
+        st.session_state.step = 2
+        st.rerun()
 
-                    prompt = f"""Generate an R Shiny application code based on the following user requirements:
-{user_prompt}
-{package_inst}
-{presentation_text}
-Remember to return ONLY the raw R code with no markdown wrapping or explanations.
-"""
-                    
-                    # 3. Call LLM API
-                    raw_output = call_llm(
-                        provider=provider,
-                        model_name=model_name,
-                        system_instruction=system_instruction,
-                        prompt=prompt,
-                        api_key=api_key,
-                        ollama_host=ollama_host
-                    )
-                    
-                    # 4. Clean code
-                    cleaned_code = clean_r_code(raw_output)
-                    
-                    # Save results to session state
-                    st.session_state.generated_code = cleaned_code
-                    st.success("App code generated successfully!")
-                    
-                except Exception as e:
-                    st.error(f"Failed to generate application code: {str(e)}")
-                    if hasattr(e, 'response') and e.response is not None:
-                        st.code(e.response.text, language="json")
-    
-    # Code display section
-    if "generated_code" in st.session_state:
-        # Code block representation
-        st.code(st.session_state.generated_code, language="r")
-        
-        # Download button
-        st.download_button(
-            label="💾 Download app.R",
-            data=st.session_state.generated_code,
-            file_name="app.R",
-            mime="text/plain"
-        )
-    else:
-        st.info("Fill out the prompt and configurations on the left, then click 'Generate R Shiny Code' to view output.")
+# Automatically save project state on any user interaction if authenticated
+if st.session_state.get("authenticated"):
+    save_current_project()
+
+
+
