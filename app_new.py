@@ -1181,9 +1181,9 @@ with col_s1:
         st.markdown("<div style='text-align: center; color: #adb5bd; border-bottom: 2px solid #dee2e6; padding-bottom: 5px;'>1. Upload & Functions</div>", unsafe_allow_html=True)
 with col_s2:
     if step == 2:
-        st.markdown("<div style='text-align: center; font-weight: bold; border-bottom: 4px solid #0054AD; color: #0054AD; padding-bottom: 5px;'>2. Pages & Function Mapping</div>", unsafe_allow_html=True)
+        st.markdown("<div style='text-align: center; font-weight: bold; border-bottom: 4px solid #0054AD; color: #0054AD; padding-bottom: 5px;'>2. Tabs & Function Mapping</div>", unsafe_allow_html=True)
     else:
-        st.markdown("<div style='text-align: center; color: #adb5bd; border-bottom: 2px solid #dee2e6; padding-bottom: 5px;'>2. Pages & Function Mapping</div>", unsafe_allow_html=True)
+        st.markdown("<div style='text-align: center; color: #adb5bd; border-bottom: 2px solid #dee2e6; padding-bottom: 5px;'>2. Tabs & Function Mapping</div>", unsafe_allow_html=True)
 with col_s3:
     if step == 3:
         st.markdown("<div style='text-align: center; font-weight: bold; border-bottom: 4px solid #0054AD; color: #0054AD; padding-bottom: 5px;'>3. LLM Code Generation</div>", unsafe_allow_html=True)
@@ -1452,9 +1452,9 @@ elif step == 2:
     col_structure, col_mapping = st.columns([1, 1])
     
     with col_structure:
-        st.markdown("### 📄 Page & Sub-page Configuration")
+        st.markdown("### 🗂️ Tab & Sub-tab Configuration")
         num_pages = st.number_input(
-            "Number of main pages/tabs:",
+            "Number of main tabs:",
             min_value=1,
             max_value=20,
             value=st.session_state.get("num_pages_val", 2),
@@ -1466,16 +1466,16 @@ elif step == 2:
         
         for p_idx in range(num_pages):
             st.markdown("---")
-            st.markdown(f"##### 📁 Page {p_idx + 1}")
+            st.markdown(f"##### 🗂️ Tab {p_idx + 1}")
             
             page_title = st.text_input(
-                f"Page {p_idx + 1} Name",
-                value=f"Page {p_idx + 1}",
+                f"Tab {p_idx + 1} Name",
+                value=f"Tab {p_idx + 1}",
                 key=f"page_title_val_{p_idx}"
             )
             
             num_subs = st.number_input(
-                f"Number of sub-pages for '{page_title}'",
+                f"Number of sub-tabs for '{page_title}'",
                 min_value=0,
                 max_value=10,
                 value=0,
@@ -1490,8 +1490,8 @@ elif step == 2:
             if num_subs > 0:
                 for s_idx in range(num_subs):
                     sub_title = st.text_input(
-                        f"  Sub-page {s_idx + 1} Name",
-                        value=f"{page_title} Sub {s_idx + 1}",
+                        f"  Sub-tab {s_idx + 1} Name",
+                        value=f"{page_title} Sub-tab {s_idx + 1}",
                         key=f"sub_title_val_{p_idx}_{s_idx}"
                     )
                     # Placeholder for mapped functions
@@ -1501,7 +1501,7 @@ elif step == 2:
                 
     with col_mapping:
         st.markdown("### 🔗 Function Mapping")
-        st.caption("Map custom functions to load and display on each page/sub-page.")
+        st.caption("Map custom functions to load and display on each tab/sub-tab.")
         
         if not all_available_functions:
             st.warning("⚠️ No custom/loaded functions are registered from Step 1. You can continue, and the AI will generate placeholder tabs and charts, or you can map standard code.")
@@ -1610,25 +1610,25 @@ elif step == 3:
         prompt_parts.append("Generate a complete, single-file R Shiny application structure.")
         
         # Layout details
-        prompt_parts.append("\n### APPLICATION PAGE STRUCTURE:")
+        prompt_parts.append("\n### APPLICATION TAB & SUB-TAB STRUCTURE:")
         if not layout_style.startswith("Auto"):
             prompt_parts.append(f"- Layout Style: {layout_style}")
         if not ui_theme.startswith("Auto"):
             prompt_parts.append(f"- Apply the bslib bootswatch theme '{ui_theme}' via bs_theme(bootswatch = \"{ui_theme}\").")
             
-        # Pages details
+        # Tabs details
         pages_config = st.session_state.get("pages_config", {})
         for page_name, config in pages_config.items():
             sub_pages = config.get("sub_pages", {})
             if sub_pages:
-                prompt_parts.append(f"- Page: '{page_name}' containing sub-pages:")
+                prompt_parts.append(f"- Tab: '{page_name}' containing sub-tabs:")
                 for sub_name, funcs in sub_pages.items():
                     func_str = ", ".join([f"`{f}`" for f in funcs]) if funcs else "none"
-                    prompt_parts.append(f"  - Sub-page: '{sub_name}' (uses functions: {func_str})")
+                    prompt_parts.append(f"  - Sub-tab: '{sub_name}' (uses functions: {func_str})")
             else:
                 funcs = config.get("mapped_functions", [])
                 func_str = ", ".join([f"`{f}`" for f in funcs]) if funcs else "none"
-                prompt_parts.append(f"- Page: '{page_name}' (uses functions: {func_str})")
+                prompt_parts.append(f"- Tab: '{page_name}' (uses functions: {func_str})")
                 
         # Required packages
         all_packages = list(set(selected_packages + custom_packages))
@@ -1836,7 +1836,8 @@ You MUST strictly follow the conventions, layouts, design patterns, and performa
 7. BLACK-BOX OUTPUT (critical): a mapped function's Source is for understanding only — NEVER reimplement, split, or copy plot/loop/computation code out of its body into the app. Call each mapped function once as a black box and handle only its return value or side effects. The number of app outputs equals the number of mapped-function CALLS, not the number of plots/steps inside them. Match the output wrapper to the function's output mode: base-R side-effect drawing -> one renderPlot on one device (use par(mfrow) + on.exit() for multiple internal plots, never one panel each); returns a ggplot -> print() it in renderPlot; returns a list/patchwork -> render from that structure; unclear -> one output plus a comment that the mode is unverified. Follow ALL rules in Knowledge Base section 14.8.
 8. BOUNDARY CORRECTNESS (critical): because failures hide inside the black box of a called function, the app must be correct at the boundary. (a) If a mapped function's body calls an undocumented helper on its input object (e.g. f.extract(nphDesign)), replicate the documented constructor example EXACTLY — do not trim/reshape the constructor call to fields you think are used — and add a comment naming the helper as an unverified internal dependency. (b) When related vector arguments must share lengths (body indexes them together, or derives K = length(...)), parse any comma-separated text inputs to numeric and validate with shiny::validate()/need() that parsing succeeded and lengths match BEFORE calling. (c) A TRUNCATED source body counts as NOT PROVIDED for any function the app calls directly — apply UNVERIFIED CALL handling. Follow ALL rules in Knowledge Base section 14.9.
 9. Guard every render/reactive on the inputs it reads using `req()` so the app does not error before the user provides inputs.
-10. Output ONLY the complete R code file content. Do not include markdown code block syntax (like ```r or ```) in your output—output raw R code only. No introductory or concluding text, just valid R code.
+10. TAB & SUB-TAB STRUCTURE (critical): Structure the UI using tabs and sub-tabs exactly as defined under the '### APPLICATION TAB & SUB-TAB STRUCTURE' section. If a tab contains sub-tabs, they must be implemented as nested sub-tabs (e.g., in `bslib`, use `nav_panel` for main tabs and `navset_card_tab` with nested `nav_panel`s for sub-tabs to organize the smaller functions/graphs; or in classic shiny, use `tabPanel` and nested `tabsetPanel`). Do NOT generate separate physical pages—use interactive tab panels.
+11. Output ONLY the complete R code file content. Do not include markdown code block syntax (like ```r or ```) in your output—output raw R code only. No introductory or concluding text, just valid R code.
 """
                         
                         # Estimate prompt tokens
@@ -1900,7 +1901,7 @@ You MUST strictly follow the conventions, layouts, design patterns, and performa
                 else:
                     pages_config = st.session_state.get("pages_config", {})
                     if not pages_config:
-                        st.info("No pages or tabs configured in Step 2. Please configure them to view the interactive preview.")
+                        st.info("No tabs or sub-tabs configured in Step 2. Please configure them to view the interactive preview.")
                     else:
                         st.markdown("""
                         <div style="background-color: #f1f3f5; border: 1px solid #dee2e6; padding: 10px; border-radius: 6px; margin-bottom: 20px; font-family: monospace; font-size: 0.9rem; color: #495057;">
@@ -1912,7 +1913,7 @@ You MUST strictly follow the conventions, layouts, design patterns, and performa
                         ui_theme = st.session_state.get("ui_theme_val", "Auto / default")
                         st.caption(f"Theme applied: `{ui_theme}` | Layout: `{layout_style}`")
                         
-                        # Render simulated pages tabs
+                        # Render simulated tabs
                         page_titles = list(pages_config.keys())
                         sim_tabs = st.tabs(page_titles)
                         
@@ -1921,7 +1922,7 @@ You MUST strictly follow the conventions, layouts, design patterns, and performa
                             config = pages_config[page_name]
                             
                             with tab:
-                                st.markdown(f"#### 📁 {page_name}")
+                                st.markdown(f"#### 🗂️ {page_name}")
                                 
                                 sub_pages = config.get("sub_pages", {})
                                 if sub_pages:
@@ -1934,14 +1935,14 @@ You MUST strictly follow the conventions, layouts, design patterns, and performa
                                         with s_tab:
                                             st.markdown(f"##### 📄 {sub_name}")
                                             if not funcs:
-                                                st.info("No functions mapped to this sub-page.")
+                                                st.info("No functions mapped to this sub-tab.")
                                             else:
                                                 for fn in funcs:
                                                     render_simulated_function(fn)
                                 else:
                                     funcs = config.get("mapped_functions", [])
                                     if not funcs:
-                                        st.info("No functions mapped to this page.")
+                                        st.info("No functions mapped to this tab.")
                                     else:
                                         for fn in funcs:
                                             render_simulated_function(fn)
