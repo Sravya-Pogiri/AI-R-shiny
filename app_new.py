@@ -13,64 +13,44 @@ from dotenv import load_dotenv
 # Load environment variables
 load_dotenv()
 
-TOKEN_USAGE_FILE = "token_usage.json"
-SAVED_CHATS_FILE = "saved_chats.json"
+# All persistence (profiles, plans, token usage, saved projects) goes through
+# data_store, which talks to Supabase when credentials are configured and falls
+# back to local JSON files otherwise.
+import data_store
+from data_store import (
+    FREE_PLAN,
+    PRO_PLAN,
+    FREE_GENERATION_LIMIT,
+    add_tokens,
+    can_generate,
+    generations_remaining,
+    get_daily_tokens,
+    get_generation_count,
+    get_profile,
+    get_token_limit,
+    increment_generation_count,
+    load_saved_chats,
+    save_saved_chats,
+    set_plan,
+)
 
-def load_token_usage():
-    if os.path.exists(TOKEN_USAGE_FILE):
-        try:
-            with open(TOKEN_USAGE_FILE, "r") as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return {}
 
-def save_token_usage(usage):
-    try:
-        with open(TOKEN_USAGE_FILE, "w") as f:
-            json.dump(usage, f)
-    except Exception:
-        pass
+def is_pro():
+    """Saved project history and repeat generations are Pro-only."""
+    return st.session_state.get("user_plan") == PRO_PLAN
 
-def get_daily_tokens(username):
-    usage = load_token_usage()
-    today = datetime.now().strftime("%Y-%m-%d")
-    user_data = usage.get(username, {})
-    return user_data.get(today, 0)
 
-def add_tokens(username, count):
-    usage = load_token_usage()
-    today = datetime.now().strftime("%Y-%m-%d")
-    if username not in usage:
-        usage[username] = {}
-    current = usage[username].get(today, 0)
-    usage[username][today] = current + count
-    save_token_usage(usage)
-
-def load_saved_chats(username):
-    if os.path.exists(SAVED_CHATS_FILE):
-        try:
-            with open(SAVED_CHATS_FILE, "r") as f:
-                all_chats = json.load(f)
-                return all_chats.get(username, [])
-        except Exception:
-            pass
-    return []
-
-def save_saved_chats(username, chats):
-    all_chats = {}
-    if os.path.exists(SAVED_CHATS_FILE):
-        try:
-            with open(SAVED_CHATS_FILE, "r") as f:
-                all_chats = json.load(f)
-        except Exception:
-            pass
-    all_chats[username] = chats
-    try:
-        with open(SAVED_CHATS_FILE, "w") as f:
-            json.dump(all_chats, f)
-    except Exception:
-        pass
+# --- LLM configuration -----------------------------------------------------
+# Fixed by the service: users never pick a provider, a model, or an API key.
+# The key is supplied by the deployment environment.
+LLM_PROVIDER = "Gemini"
+# Every generation sends the whole knowledge base (~17k tokens) as the system
+# instruction, so the provider has to allow large requests. Groq's free tier
+# caps at 8k tokens/minute, which cannot fit one call; Gemini's free tier can.
+# `or` rather than a getenv default: an empty GEMINI_MODEL= line in .env is a
+# set value, so a default argument would be skipped and the name left blank.
+LLM_MODEL = os.getenv("GEMINI_MODEL") or "gemini-2.5-flash"
+LLM_API_KEY = os.getenv("GEMINI_API_KEY", "")
 
 PROJECT_KEYS = [
     "step", "custom_packages_info", "added_functions", "pages_config", 
@@ -108,6 +88,9 @@ def get_current_project_state(project_id, project_name):
     return project
 
 def save_current_project():
+    # Chat/project history is a Pro feature; Free sessions stay in memory only.
+    if not is_pro():
+        return
     if "current_project_id" in st.session_state and st.session_state.current_project_id:
         username = st.session_state.username
         chats = load_saved_chats(username)
@@ -915,7 +898,7 @@ if "auth_step" not in st.session_state:
 if "mfa_code" not in st.session_state:
     st.session_state.mfa_code = None
 if "user_plan" not in st.session_state:
-    st.session_state.user_plan = "Free"
+    st.session_state.user_plan = FREE_PLAN
 if "username" not in st.session_state:
     st.session_state.username = ""
 
@@ -941,7 +924,9 @@ if not st.session_state.authenticated:
             if st.button("Continue ➡️", use_container_width=True):
                 if username_input in users_db and users_db[username_input]["password"] == password_input:
                     st.session_state.username = username_input
-                    st.session_state.user_plan = users_db[username_input]["plan"]
+                    # Plan is whatever the account last chose; the user can
+                    # change it on the plan step below.
+                    st.session_state.user_plan = get_profile(username_input).get("plan", FREE_PLAN)
                     st.session_state.auth_step = "mfa"
                     st.session_state.mfa_code = str(random.randint(100000, 999999))
                     st.rerun()
@@ -964,22 +949,9 @@ if not st.session_state.authenticated:
             
             col_m1, col_m2 = st.columns(2)
             with col_m1:
-                if st.button("Verify & Login ✅", type="primary", use_container_width=True):
+                if st.button("Verify & Continue ✅", type="primary", use_container_width=True):
                     if mfa_input.strip() == st.session_state.mfa_code:
-                        st.session_state.authenticated = True
-                        st.session_state.auth_step = "done"
-                        # Load projects
-                        chats = load_saved_chats(st.session_state.username)
-                        if chats:
-                            load_project_to_state(chats[-1])
-                        else:
-                            # default project
-                            proj_id = str(random.randint(10000000, 99999999))
-                            st.session_state.current_project_id = proj_id
-                            st.session_state.current_project_name = "Untitled Project"
-                            st.session_state.step = 1
-                            save_current_project()
-                        st.success("Successfully logged in!")
+                        st.session_state.auth_step = "plan"
                         st.rerun()
                     else:
                         st.error("Incorrect MFA passcode. Please try again.")
@@ -987,10 +959,83 @@ if not st.session_state.authenticated:
                 if st.button("⬅️ Back to Login", use_container_width=True):
                     st.session_state.auth_step = "credentials"
                     st.session_state.username = ""
-                    st.session_state.user_plan = "Free"
+                    st.session_state.user_plan = FREE_PLAN
                     st.session_state.mfa_code = None
                     st.rerun()
-                    
+
+        elif st.session_state.auth_step == "plan":
+            st.subheader("💳 Step 3: Choose Your Plan")
+            st.write(f"Welcome back, **{st.session_state.username}**. Select the account type for this session.")
+
+            used_runs = get_generation_count(st.session_state.username)
+            free_left = max(0, FREE_GENERATION_LIMIT - used_runs)
+
+            plan_choice = st.radio(
+                "Account type",
+                options=[FREE_PLAN, PRO_PLAN],
+                index=0 if st.session_state.user_plan == FREE_PLAN else 1,
+                key="plan_choice_input_val",
+                format_func=lambda p: f"🆓 {p} account" if p == FREE_PLAN else f"⭐ {p} account",
+            )
+
+            col_p1, col_p2 = st.columns(2)
+            with col_p1:
+                st.markdown(f"""
+                <div style="border: 1px solid #dee2e6; border-radius: 8px; padding: 15px; height: 100%;">
+                    <h4 style="margin-top: 0;">🆓 Free</h4>
+                    <ul style="padding-left: 18px; margin-bottom: 0;">
+                        <li><strong>{FREE_GENERATION_LIMIT} code generation</strong> per account (you have {free_left} left)</li>
+                        <li>{get_token_limit(FREE_PLAN):,} tokens per day</li>
+                        <li>No saved project history</li>
+                        <li>No live app preview</li>
+                    </ul>
+                </div>
+                """, unsafe_allow_html=True)
+            with col_p2:
+                st.markdown(f"""
+                <div style="border: 1px solid #0054AD; border-radius: 8px; padding: 15px; height: 100%;">
+                    <h4 style="margin-top: 0; color: #0054AD;">⭐ Pro</h4>
+                    <ul style="padding-left: 18px; margin-bottom: 0;">
+                        <li><strong>Unlimited generations</strong> — regenerate and refine freely</li>
+                        <li>{get_token_limit(PRO_PLAN):,} tokens per day</li>
+                        <li>Saved projects &amp; chat history</li>
+                        <li>Live interactive app preview</li>
+                    </ul>
+                </div>
+                """, unsafe_allow_html=True)
+
+            if plan_choice == FREE_PLAN and free_left == 0:
+                st.warning(
+                    "This account has already used its free generation. "
+                    "You can still sign in on Free to view and download your work, "
+                    "but generating new code requires Pro."
+                )
+
+            st.write("")
+            col_c1, col_c2 = st.columns(2)
+            with col_c1:
+                if st.button("Enter Generator ➡️", type="primary", use_container_width=True):
+                    set_plan(st.session_state.username, plan_choice)
+                    st.session_state.user_plan = plan_choice
+                    st.session_state.authenticated = True
+                    st.session_state.auth_step = "done"
+
+                    # Pro accounts resume their saved project history.
+                    chats = load_saved_chats(st.session_state.username) if plan_choice == PRO_PLAN else []
+                    if chats:
+                        load_project_to_state(chats[-1])
+                    else:
+                        proj_id = str(random.randint(10000000, 99999999))
+                        st.session_state.current_project_id = proj_id
+                        st.session_state.current_project_name = "Untitled Project"
+                        st.session_state.step = 1
+                        save_current_project()
+                    st.rerun()
+            with col_c2:
+                if st.button("⬅️ Back", use_container_width=True):
+                    st.session_state.auth_step = "mfa"
+                    st.rerun()
+
         st.markdown('</div>', unsafe_allow_html=True)
     st.stop()
 
@@ -1019,149 +1064,136 @@ with st.sidebar:
     st.markdown("### 👤 Profile")
     st.write(f"Logged in: **{st.session_state.username}**")
     st.write(f"Plan: **{st.session_state.user_plan}**")
-    
+
+    username = st.session_state.username
+    runs_left = generations_remaining(username, st.session_state.user_plan)
+    if runs_left is None:
+        st.caption("⭐ Unlimited generations — regenerate as often as you like.")
+    else:
+        st.caption(f"🆓 Generations left: **{runs_left} of {FREE_GENERATION_LIMIT}**")
+        if st.button("⭐ Upgrade to Pro", use_container_width=True):
+            set_plan(username, PRO_PLAN)
+            st.session_state.user_plan = PRO_PLAN
+            save_current_project()
+            st.success("Upgraded to Pro — unlimited generations and saved history enabled.")
+            st.rerun()
+
     # Logout button
     if st.button("🚪 Log Out", use_container_width=True):
+        save_current_project()
         st.session_state.authenticated = False
         st.session_state.auth_step = "credentials"
         st.session_state.username = ""
         st.session_state.mfa_code = None
         st.rerun()
-        
+
     st.markdown("---")
-    
+
     # Token Usage Tracker
     st.markdown("### 📊 Daily Token Usage")
     daily_tokens = get_daily_tokens(st.session_state.username)
-    token_limit = 500000 if st.session_state.user_plan == "Pro" else 15000
+    token_limit = get_token_limit(st.session_state.user_plan)
     pct = min(100, int((daily_tokens / token_limit) * 100))
     st.write(f"Usage: **{daily_tokens:,} / {token_limit:,}**")
     st.progress(pct / 100.0)
     if pct >= 100:
         st.error("⚠️ Token limit exceeded for today!")
-        
+
     st.markdown("---")
-    
-    # Context-based chats/projects list
+
+    # Context-based chats/projects list — Pro only
     st.markdown("### 📂 Saved Projects (Chats)")
-    username = st.session_state.username
-    chats = load_saved_chats(username)
-    
-    # Button to create a new project
-    if st.button("🆕 New Project", use_container_width=True):
-        # Save current project before switching
-        save_current_project()
-        
-        # Initialize fresh state
-        proj_id = str(random.randint(10000000, 99999999))
-        st.session_state.current_project_id = proj_id
-        st.session_state.current_project_name = "Untitled Project"
-        st.session_state.step = 1
-        
-        # Reset other keys
-        for key in PROJECT_KEYS:
-            if key == "step":
-                st.session_state[key] = 1
-            elif key in ["custom_packages_info", "added_functions", "selected_packages_val"]:
-                st.session_state[key] = []
-            elif key == "pages_config":
-                st.session_state[key] = {}
-            elif key in ["generated_code", "app_prompt_val", "custom_packages_str_val", "github_urls_input_val"]:
-                st.session_state[key] = ""
-            elif key == "num_pages_val":
-                st.session_state[key] = 2
-            elif key in ["layout_style_val", "ui_theme_val"]:
-                st.session_state[key] = "Auto (let the AI decide)"
-                
-        save_current_project()
-        st.success("New project started!")
-        st.rerun()
-        
-    if chats:
-        st.write("Your active projects:")
-        for ch in chats:
-            ch_id = ch.get("id")
-            ch_name = ch.get("name", "Untitled Project")
-            col_ch1, col_ch2 = st.columns([4, 1])
-            with col_ch1:
-                # Highlight active project
-                is_active = (st.session_state.get("current_project_id") == ch_id)
-                btn_label = f"📁 **{ch_name}**" if is_active else f"📄 {ch_name}"
-                if st.button(btn_label, key=f"load_ch_{ch_id}", use_container_width=True):
-                    # Save current before switching
-                    save_current_project()
-                    load_project_to_state(ch)
-                    st.rerun()
-            with col_ch2:
-                if st.button("❌", key=f"del_ch_{ch_id}", help="Delete Project"):
-                    updated_chats = [c for c in chats if c.get("id") != ch_id]
-                    save_saved_chats(username, updated_chats)
-                    # If we deleted the active project, load another or start new
-                    if st.session_state.get("current_project_id") == ch_id:
-                        if updated_chats:
-                            load_project_to_state(updated_chats[-1])
-                        else:
-                            st.session_state.current_project_id = str(random.randint(10000000, 99999999))
-                            st.session_state.current_project_name = "Untitled Project"
-                            st.session_state.step = 1
-                            save_current_project()
-                    st.rerun()
-                    
-        # Rename project inline
-        new_proj_name = st.text_input("Rename Active Project:", value=st.session_state.get("current_project_name", "Untitled Project"), key="rename_proj_input_val")
-        if new_proj_name.strip() and new_proj_name != st.session_state.get("current_project_name"):
-            st.session_state.current_project_name = new_proj_name.strip()
+    if not is_pro():
+        st.info(
+            "Project history is a **Pro** feature. On the Free plan your work "
+            "stays in this session only and is not saved when you log out."
+        )
+    else:
+        chats = load_saved_chats(username)
+
+        # Button to create a new project
+        if st.button("🆕 New Project", use_container_width=True):
+            # Save current project before switching
             save_current_project()
+
+            # Initialize fresh state
+            proj_id = str(random.randint(10000000, 99999999))
+            st.session_state.current_project_id = proj_id
+            st.session_state.current_project_name = "Untitled Project"
+            st.session_state.step = 1
+
+            # Reset other keys
+            for key in PROJECT_KEYS:
+                if key == "step":
+                    st.session_state[key] = 1
+                elif key in ["custom_packages_info", "added_functions", "selected_packages_val"]:
+                    st.session_state[key] = []
+                elif key == "pages_config":
+                    st.session_state[key] = {}
+                elif key in ["generated_code", "app_prompt_val", "custom_packages_str_val", "github_urls_input_val"]:
+                    st.session_state[key] = ""
+                elif key == "num_pages_val":
+                    st.session_state[key] = 2
+                elif key in ["layout_style_val", "ui_theme_val"]:
+                    st.session_state[key] = "Auto (let the AI decide)"
+
+            save_current_project()
+            st.success("New project started!")
             st.rerun()
-            
+
+        if chats:
+            st.write("Your active projects:")
+            for ch in chats:
+                ch_id = ch.get("id")
+                ch_name = ch.get("name", "Untitled Project")
+                col_ch1, col_ch2 = st.columns([4, 1])
+                with col_ch1:
+                    # Highlight active project
+                    is_active = (st.session_state.get("current_project_id") == ch_id)
+                    btn_label = f"📁 **{ch_name}**" if is_active else f"📄 {ch_name}"
+                    if st.button(btn_label, key=f"load_ch_{ch_id}", use_container_width=True):
+                        # Save current before switching
+                        save_current_project()
+                        load_project_to_state(ch)
+                        st.rerun()
+                with col_ch2:
+                    if st.button("❌", key=f"del_ch_{ch_id}", help="Delete Project"):
+                        updated_chats = [c for c in chats if c.get("id") != ch_id]
+                        save_saved_chats(username, updated_chats)
+                        # If we deleted the active project, load another or start new
+                        if st.session_state.get("current_project_id") == ch_id:
+                            if updated_chats:
+                                load_project_to_state(updated_chats[-1])
+                            else:
+                                st.session_state.current_project_id = str(random.randint(10000000, 99999999))
+                                st.session_state.current_project_name = "Untitled Project"
+                                st.session_state.step = 1
+                                save_current_project()
+                        st.rerun()
+
+            # Rename project inline
+            new_proj_name = st.text_input("Rename Active Project:", value=st.session_state.get("current_project_name", "Untitled Project"), key="rename_proj_input_val")
+            if new_proj_name.strip() and new_proj_name != st.session_state.get("current_project_name"):
+                st.session_state.current_project_name = new_proj_name.strip()
+                save_current_project()
+                st.rerun()
+
     st.markdown("---")
 
-    
-    # Model Provider Selection
-    provider = st.selectbox(
-        "AI Provider",
-        options=["Gemini", "Groq", "Ollama", "Anthropic"],
-        index=0
-    )
-    
-    # Default model names and API keys loaded from dotenv
-    default_key = ""
-    model_options = []
-    
-    if provider == "Gemini":
-        default_key = os.getenv("GEMINI_API_KEY", "")
-        model_options = ["gemini-2.5-flash", "gemini-1.5-flash", "gemini-1.5-pro"]
-    elif provider == "Groq":
-        default_key = os.getenv("GROQ_API_KEY", "")
-        model_options = ["llama-3.3-70b-versatile", "llama3-70b-8192", "mixtral-8x7b-32768"]
-    elif provider == "Anthropic":
-        default_key = os.getenv("ANTHROPIC_API_KEY", "")
-        model_options = ["claude-3-5-sonnet-20241022", "claude-3-5-haiku-20241022"]
-    elif provider == "Ollama":
-        model_options = ["llama3", "mistral", "codellama", "qwen2.5-coder"]
-        
-    # Model selection
-    if provider == "Ollama":
-        model_name = st.text_input("Ollama Model Name", value="qwen2.5-coder")
-        ollama_host = st.text_input("Ollama Host URL", value=os.getenv("OLLAMA_HOST", "http://localhost:11434"))
-        api_key = None
-    else:
-        model_name = st.selectbox("Model Name", options=model_options)
-        api_key = st.text_input(
-            f"{provider} API Key", 
-            value=default_key, 
-            type="password",
-            placeholder="Enter API key or set it in .env"
-        )
-        ollama_host = None
+    # The model provider is fixed by the service — users never choose a
+    # provider, a model, or an API key. The key comes from the deployment
+    # environment because generation is the paid capability.
+    st.caption(f"🤖 Model: **{LLM_MODEL}** ({LLM_PROVIDER})")
 
-    st.markdown("### 🐙 GitHub Settings")
-    github_token = st.text_input(
-        "GitHub Access Token (Optional)",
-        value=os.getenv("GITHUB_PAT", ""),
-        type="password",
-        help="Provide a personal access token to authorize private repository access and lift public rate limits."
-    )
+    # Storage backend status — helps when wiring up Supabase.
+    if data_store.supabase_enabled():
+        store_error = data_store.get_last_error()
+        if store_error:
+            st.warning(f"⚠️ Supabase unreachable, using local storage.\n\n`{store_error}`")
+        else:
+            st.caption("🗄️ Connected to Supabase.")
+    else:
+        st.caption("🗄️ Local storage (Supabase not configured).")
 
     st.markdown("---")
     st.markdown("""
@@ -1208,7 +1240,26 @@ if step == 1:
             height=100,
             key="github_urls_input_val"
         )
-        
+
+        # The GitHub access token is only requested when the user is actually
+        # reading sources straight from GitHub — it stays hidden otherwise.
+        github_token = os.getenv("GITHUB_PAT", "")
+        if github_urls_str and github_urls_str.strip():
+            with st.expander("🔑 GitHub access token (needed for private repos)", expanded=st.session_state.get("github_auth_needed", False)):
+                if st.session_state.get("github_auth_needed"):
+                    st.warning(
+                        "GitHub refused that request. If the repository is private "
+                        "(or you have hit the anonymous rate limit), paste a personal "
+                        "access token below and analyze again."
+                    )
+                github_token = st.text_input(
+                    "Personal access token (optional)",
+                    value=github_token,
+                    type="password",
+                    key="github_token_input_val",
+                    help="Only used for this session to read the repositories above. Public repos work without it.",
+                )
+
         uploaded_files = st.file_uploader(
             "Upload personal R packages (.zip, .tar.gz) or custom scripts (.R):",
             type=["zip", "tar.gz", "R", "r"],
@@ -1250,6 +1301,7 @@ if step == 1:
                 urls = re.split(r"[,\n]+", github_urls_str)
                 github_urls = [u.strip() for u in urls if u.strip()]
                 
+                st.session_state.github_auth_needed = False
                 for url in github_urls:
                     owner, repo, branch = parse_github_url(url)
                     if owner and repo:
@@ -1257,6 +1309,9 @@ if step == 1:
                             info = get_cached_github_package(owner, repo, branch, github_token)
                             info["url"] = url
                             new_packages_info.append(info)
+                            # Could not read the repo — surface the token prompt.
+                            if info.get("error") and not github_token:
+                                st.session_state.github_auth_needed = True
                     else:
                         new_packages_info.append({
                             "name": url,
@@ -1808,12 +1863,42 @@ elif step == 3:
         with st.expander("🔍 Preview Compiled LLM Prompt", expanded=False):
             st.code(llm_prompt, language="markdown")
             
+        # Generation quota: Free accounts get a single run, Pro is unlimited.
+        runs_left = generations_remaining(st.session_state.username, st.session_state.user_plan)
+        generation_allowed = can_generate(st.session_state.username, st.session_state.user_plan)
+
+        if runs_left is not None:
+            if generation_allowed:
+                st.info(
+                    f"🆓 **Free plan:** you have **{runs_left} of {FREE_GENERATION_LIMIT}** "
+                    "generation left. Upgrade to Pro to regenerate and refine your app as often as you like."
+                )
+            else:
+                st.markdown("""
+                <div style="background-color: #fff3cd; border-left: 5px solid #ffc107; padding: 20px; border-radius: 8px; margin-bottom: 15px;">
+                    <h4 style="color: #856404; margin-top: 0;">🔒 Free generation already used</h4>
+                    <p style="color: #856404; margin-bottom: 0;">Your Free account includes a single code generation.
+                    Upgrade to <strong>Pro</strong> in the sidebar for unlimited generations, the ability to go back
+                    and regenerate, and saved project history. Your existing code stays available to view and download.</p>
+                </div>
+                """, unsafe_allow_html=True)
+
         # Generate code button
-        generate_btn = st.button("🚀 Generate R Shiny Code", type="primary", use_container_width=True)
-        
+        generate_btn = st.button(
+            "🚀 Generate R Shiny Code",
+            type="primary",
+            use_container_width=True,
+            disabled=not generation_allowed,
+        )
+
         if generate_btn:
-            if provider != "Ollama" and not api_key:
-                st.error(f"Please provide an API Key for {provider} in the sidebar or in your `.env` file.")
+            if not generation_allowed:
+                st.error("⚠️ Your Free plan generation has already been used. Upgrade to Pro to generate again.")
+            elif not LLM_API_KEY:
+                st.error(
+                    f"The {LLM_PROVIDER} service is not configured on this deployment. "
+                    "Please contact support — no action is needed from you."
+                )
             else:
                 with st.spinner("Analyzing structures and generating R Shiny application..."):
                     try:
@@ -1843,18 +1928,18 @@ You MUST strictly follow the conventions, layouts, design patterns, and performa
                         # Estimate prompt tokens
                         prompt_tokens = (len(system_instruction) + len(llm_prompt)) // 4
                         daily_tokens = get_daily_tokens(st.session_state.username)
-                        token_limit = 500000 if st.session_state.user_plan == "Pro" else 15000
-                        
+                        token_limit = get_token_limit(st.session_state.user_plan)
+
                         if daily_tokens >= token_limit:
                             st.error("⚠️ Cannot generate code: Daily token limit reached. Please upgrade to Pro or wait until tomorrow.")
                         else:
                             raw_output = call_llm(
-                                provider=provider,
-                                model_name=model_name,
+                                provider=LLM_PROVIDER,
+                                model_name=LLM_MODEL,
                                 system_instruction=system_instruction,
                                 prompt=llm_prompt,
-                                api_key=api_key,
-                                ollama_host=ollama_host
+                                api_key=LLM_API_KEY,
+                                ollama_host=None
                             )
                             
                             # Estimate response tokens and accumulate
@@ -1864,6 +1949,9 @@ You MUST strictly follow the conventions, layouts, design patterns, and performa
                             
                             cleaned_code = clean_r_code(raw_output)
                             st.session_state.generated_code = cleaned_code
+
+                            # Count the run against the account's quota.
+                            increment_generation_count(st.session_state.username)
                             save_current_project()
                             st.success(f"App code generated successfully! Consumed ~{total_consumed} tokens.")
                             st.rerun()
@@ -1890,12 +1978,12 @@ You MUST strictly follow the conventions, layouts, design patterns, and performa
                 
             with tab_preview:
                 st.markdown("### 👁️ Live Interactive App Preview")
-                if st.session_state.user_plan == "Free":
+                if not is_pro():
                     st.markdown("""
                     <div style="background-color: #fff3cd; border-left: 5px solid #ffc107; padding: 20px; border-radius: 8px; text-align: center; margin-top: 30px;">
                         <h3 style="color: #856404; margin-top: 0;">🔒 Pro Feature Required</h3>
                         <p style="color: #856404;">The <strong>Live Interactive App Preview</strong> allows Pro plan subscribers to test their dashboard widgets and visualize generated code live inside the generator without downloading.</p>
-                        <p style="font-weight: bold; color: #856404;">Please log in as <code>pro_user</code> to access this feature.</p>
+                        <p style="font-weight: bold; color: #856404;">Switch to the <strong>Pro</strong> plan from the sidebar to unlock this feature.</p>
                     </div>
                     """, unsafe_allow_html=True)
                 else:

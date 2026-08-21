@@ -17,6 +17,11 @@ ENV/
 .streamlit/
 .streamlit/secrets.toml
 
+# Local fallback store (used when Supabase is not configured)
+profiles.json
+token_usage.json
+saved_chats.json
+
 # IDE
 .vscode/
 .idea/
