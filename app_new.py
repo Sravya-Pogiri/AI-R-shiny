@@ -294,7 +294,10 @@ def _clean_arguments_block(args_text):
             j += 1
         desc = args_text[desc_start + 1:j - 1].strip()
         desc = _clean_doc_text(desc)
-        items.append(f"- {name}: {desc}")
+        # Rd allows several arguments to share one description: \item{a, b}{desc}.
+        # Emit one line per argument name so none are silently lost.
+        for nm in [x.strip() for x in name.split(",") if x.strip()]:
+            items.append(f"- {nm}: {desc}")
         idx = j
     return "\n".join(items)
 
@@ -388,6 +391,86 @@ def extract_function_bodies(file_content):
         bodies[func_name] = file_content[match.start():body_end]
     return bodies
 
+# Remove R (#) comments while respecting single/double quoted strings, so that
+# a '#' inside a string default is not treated as the start of a comment.
+def _strip_r_comments(src):
+    out = []
+    for line in src.splitlines():
+        in_s, buf = None, []
+        for ch in line:
+            if in_s:
+                buf.append(ch)
+                if ch == in_s:
+                    in_s = None
+            elif ch in ("'", '"'):
+                in_s = ch
+                buf.append(ch)
+            elif ch == "#":
+                break  # rest of the line is a comment
+            else:
+                buf.append(ch)
+        out.append("".join(buf))
+    return "\n".join(out)
+
+# Extract {func_name: "arg1, arg2 = default, ..."} for TOP-LEVEL function
+# definitions in raw R source. This is the real formals list and is used as the
+# authoritative signature when the package ships no man/*.Rd help for a function.
+# - Global parenthesis-depth tracking ensures anonymous functions used as
+#   argument defaults (e.g. `h0 = function(t) ...`) are NOT mistaken for real
+#   definitions (they live at depth > 0).
+# - Balanced-paren matching captures multi-line signatures and nested parens in
+#   defaults (c(1, 2), function(z) z) intact, which a `\(.*?\)` regex cannot do.
+def extract_function_signatures(file_content):
+    src = _strip_r_comments(file_content)
+    sigs = {}
+    depth = 0        # running parenthesis depth (argument positions)
+    brace_depth = 0  # running brace depth (inside another function's body)
+    pat = re.compile(r"([a-zA-Z0-9_\.]+)\s*(?:<-|=)\s*function\s*\(")
+    i, n = 0, len(src)
+    while i < n:
+        m = pat.match(src, i)
+        if m and depth == 0 and brace_depth == 0:  # only true top-level definitions
+            name = m.group(1).strip()
+            open_paren = m.end() - 1
+            end = _skip_balanced(src, open_paren, "(", ")")
+            sigs[name] = re.sub(r"\s+", " ", src[open_paren + 1:end - 1]).strip()
+            i = end
+            continue
+        c = src[i]
+        if c in "\"'":
+            # Skip the whole string literal: a paren inside it is not structure.
+            quote = c
+            i += 1
+            while i < n:
+                if src[i] == "\\":
+                    i += 2
+                    continue
+                if src[i] == quote:
+                    break
+                i += 1
+            i += 1
+            continue
+        if c == "(":
+            depth += 1
+        elif c == ")":
+            depth = max(0, depth - 1)
+        elif c == "{":
+            brace_depth += 1
+        elif c == "}":
+            brace_depth = max(0, brace_depth - 1)
+        i += 1
+    return sigs
+
+# Merge parsed source signatures with Rd \usage. Priority: the real source
+# signature wins; Rd \usage is only a fallback when the source did not provide
+# one. Returns (usage_map, signatures_map).
+def _build_usage_with_signatures(docs, sigs):
+    usage_map = {k: v.get("usage", "") for k, v in docs.items()}
+    for name, arglist in sigs.items():
+        if not usage_map.get(name):
+            usage_map[name] = f"{name}({arglist})"
+    return usage_map, dict(sigs)
+
 # Parse roxygen (#') comment blocks from raw R source -> {func_name: metadata_dict}
 def parse_roxygen_docs(file_content):
     docs = {}
@@ -477,18 +560,24 @@ def parse_zip_package(file_bytes):
                         docs.update(parse_rd_file(rd_text))
                     except Exception:
                         pass
-            # Read R/*.R source files to capture real function bodies
+            # Read R/*.R source files to capture real function bodies AND the
+            # real signatures (formals), so signatures survive even when a
+            # function has no man/*.Rd help page.
             bodies = {}
+            sigs = {}
             for name in z.namelist():
                 if re.search(r"(^|/)R/[^/]+\.[rR]$", name):
                     try:
                         src_text = z.read(name).decode("utf-8", errors="ignore")
                         bodies.update(extract_function_bodies(src_text))
+                        sigs.update(extract_function_signatures(src_text))
                     except Exception:
                         pass
+            usage_map, sig_map = _build_usage_with_signatures(docs, sigs)
             metadata["function_docs"] = {k: v["description"] for k, v in docs.items()}
             metadata["function_params"] = {k: v["parameters"] for k, v in docs.items()}
-            metadata["function_usage"] = {k: v["usage"] for k, v in docs.items()}
+            metadata["function_usage"] = usage_map
+            metadata["function_signatures"] = sig_map
             metadata["function_examples"] = {k: v.get("examples", "") for k, v in docs.items()}
             metadata["function_returns"] = {k: v.get("returns", "") for k, v in docs.items()}
             metadata["function_codes"] = bodies
@@ -542,8 +631,11 @@ def parse_tar_package(file_bytes):
                             docs.update(parse_rd_file(rd_text))
                     except Exception:
                         pass
-            # Read R/*.R source files to capture real function bodies
+            # Read R/*.R source files to capture real function bodies AND the
+            # real signatures (formals), so signatures survive even when a
+            # function has no man/*.Rd help page.
             bodies = {}
+            sigs = {}
             for member in tar.getmembers():
                 if re.search(r"(^|/)R/[^/]+\.[rR]$", member.name):
                     try:
@@ -551,11 +643,14 @@ def parse_tar_package(file_bytes):
                         if rf:
                             src_text = rf.read().decode("utf-8", errors="ignore")
                             bodies.update(extract_function_bodies(src_text))
+                            sigs.update(extract_function_signatures(src_text))
                     except Exception:
                         pass
+            usage_map, sig_map = _build_usage_with_signatures(docs, sigs)
             metadata["function_docs"] = {k: v["description"] for k, v in docs.items()}
             metadata["function_params"] = {k: v["parameters"] for k, v in docs.items()}
-            metadata["function_usage"] = {k: v["usage"] for k, v in docs.items()}
+            metadata["function_usage"] = usage_map
+            metadata["function_signatures"] = sig_map
             metadata["function_examples"] = {k: v.get("examples", "") for k, v in docs.items()}
             metadata["function_returns"] = {k: v.get("returns", "") for k, v in docs.items()}
             metadata["function_codes"] = bodies
@@ -574,37 +669,17 @@ def parse_r_script(file_content, filename):
         "function_params": {},
         "function_usage": {}
     }
-    pattern = r"([a-zA-Z0-9_\.]+)\s*(?:<-|=)\s*function\s*\((.*?)\)"
-    matches = list(re.finditer(pattern, file_content))
-    for match in matches:
-        func_name = match.group(1).strip()
-        args = match.group(2).strip()
+    # Balanced-paren signatures and balanced-brace bodies handle multi-line
+    # definitions and nested parens in defaults that a `\(.*?\)` regex
+    # truncated. Keys stay in the "name(args)" form the rest of the app expects.
+    sigs = extract_function_signatures(file_content)
+    bodies = extract_function_bodies(file_content)
+    for func_name, args in sigs.items():
         full_sig = f"{func_name}({args})"
         metadata["functions"].append(full_sig)
         metadata["function_params"][full_sig] = args
-        metadata["function_usage"][full_sig] = f"{func_name}({args})"
-        
-        # Extract balanced brace block for function code
-        start_idx = match.end()
-        brace_start = file_content.find("{", start_idx)
-        if brace_start != -1:
-            depth = 1
-            i = brace_start + 1
-            while i < len(file_content) and depth > 0:
-                if file_content[i] == "{":
-                    depth += 1
-                elif file_content[i] == "}":
-                    depth -= 1
-                i += 1
-            func_code = file_content[match.start():i]
-        else:
-            line_end = file_content.find("\n", start_idx)
-            if line_end != -1:
-                func_code = file_content[match.start():line_end]
-            else:
-                func_code = file_content[match.start():]
-                
-        metadata["function_codes"][full_sig] = func_code
+        metadata["function_usage"][full_sig] = full_sig
+        metadata["function_codes"][full_sig] = bodies.get(func_name, "")
 
     metadata["functions"] = sorted(list(set(metadata["functions"])))
     docs = parse_roxygen_docs(file_content)
@@ -724,6 +799,7 @@ def fetch_github_package(owner, repo, branch=None, github_token=None):
         #    descriptions, functions are still listed.
         docs = {}
         bodies = {}
+        sigs = {}
         try:
             tree_url = f"https://api.github.com/repos/{owner}/{repo}/git/trees/{active_branch}?recursive=1"
             tree_res = requests.get(tree_url, headers=headers, timeout=5)
@@ -752,11 +828,14 @@ def fetch_github_package(owner, repo, branch=None, github_token=None):
                     r_res = requests.get(r_raw, headers=headers, timeout=5)
                     if r_res.status_code == 200:
                         bodies.update(extract_function_bodies(r_res.text))
+                        sigs.update(extract_function_signatures(r_res.text))
         except Exception:
             pass
+        usage_map, sig_map = _build_usage_with_signatures(docs, sigs)
         metadata["function_docs"] = {k: v["description"] for k, v in docs.items()}
         metadata["function_params"] = {k: v["parameters"] for k, v in docs.items()}
-        metadata["function_usage"] = {k: v["usage"] for k, v in docs.items()}
+        metadata["function_usage"] = usage_map
+        metadata["function_signatures"] = sig_map
         metadata["function_examples"] = {k: v.get("examples", "") for k, v in docs.items()}
         metadata["function_returns"] = {k: v.get("returns", "") for k, v in docs.items()}
         metadata["function_codes"] = bodies
@@ -1773,6 +1852,7 @@ elif step == 3:
                 codes = info.get("function_codes", {})
                 params = info.get("function_params", {})
                 usage = info.get("function_usage", {})
+                signatures = info.get("function_signatures", {})
                 examples = info.get("function_examples", {})
                 returns = info.get("function_returns", {})
 
@@ -1780,7 +1860,12 @@ elif step == 3:
                     base = re.split(r"\(", fn, 1)[0].strip()
                     func_desc_map[fn] = docs.get(base, docs.get(fn, ""))
                     func_params_map[fn] = params.get(fn, params.get(base, ""))
-                    func_sig_map[fn] = usage.get(fn, usage.get(base, ""))
+                    # Prefer the real source formals; fall back to Rd \usage text.
+                    src_sig = signatures.get(base, signatures.get(fn, ""))
+                    if src_sig:
+                        func_sig_map[fn] = f"{base}({src_sig})"
+                    else:
+                        func_sig_map[fn] = usage.get(fn, usage.get(base, ""))
                     func_example_map[fn] = examples.get(fn, examples.get(base, ""))
                     func_returns_map[fn] = returns.get(fn, returns.get(base, ""))
                     func_code_map[fn] = codes.get(fn, codes.get(base, ""))
@@ -1878,19 +1963,20 @@ elif step == 3:
 
             prompt_parts.append("""### FUNCTIONS SPECIFICATION USAGE INSTRUCTIONS:
 1. When Source / Reference Implementation is provided, treat it as the HIGHEST-AUTHORITY source — above the Parameters prose and above the Signature line. Read the body to determine: exact argument names and defaults, how each argument is consumed (e.g. whether a hazard argument is called as a function, integrated, or indexed as a vector), the class and fields of the returned object, and any internal preconditions (like a setting that must be present for a downstream function to work).
-2. When building a page, generate calls that match how the source actually uses arguments, not how the description phrases them. If the body integrates or vectorizes over an argument, supply that argument in the form the body expects. If the body reads specific fields off an input object, ensure the upstream constructor call produces those fields.
-3. Preserve the object flow the code reveals. If an endpoint's body reads fields written by an upstream constructor, generate the full constructor -> object -> endpoint chain using both functions' real signatures, with any required settings (such as show.setting = "Y") passed on the constructor call itself.
-4. Source is for UNDERSTANDING, not reimplementation. The Source / Reference Implementation is provided only so you can read a function's arguments, object flow, and preconditions. NEVER reimplement, split, or copy from it — do not lift sections, loops, or plot calls out of a function body into the app. Call the mapped function as a single BLACK BOX and handle only its return value or its side effects. If the body contains multiple internal steps (several plots, several computations), those are internal to that one call, not separate outputs to expose as separate panels.
-5. Match the OUTPUT WRAPPER to the function's output mode, which you determine from Source and Returns:
+2. WHEN YOU NEED A VALUE YOU ALREADY SUPPLIED AS AN ARGUMENT, read it from your own reactive rather than from the returned object. You passed `f.ws` in, so the analysis count is `length(fws_params())`, not a field lookup on the result. This governs reading values BACK ONLY — it is never licence to rebuild the function's internals; pass exactly the arguments its signature documents and let it construct everything else. Only read a field off a returned object when you can point to it in that function's Returns block or see it assigned in the Source; a settings sub-list contains ONLY the names in its own `setting = list(...)` line, even when the function received other arguments. Never invent a path: a wrong one returns NULL silently, and `length(NULL)` is 0, so it yields a plausible constant instead of an error.
+3. When building a page, generate calls that match how the source actually uses arguments, not how the description phrases them. If the body integrates or vectorizes over an argument, supply that argument in the form the body expects. If the body reads specific fields off an input object, ensure the upstream constructor call produces those fields.
+4. Preserve the object flow the code reveals. If an endpoint's body reads fields written by an upstream constructor, generate the full constructor -> object -> endpoint chain using both functions' real signatures, with any required settings (such as show.setting = "Y") passed on the constructor call itself.
+5. Source is for UNDERSTANDING, not reimplementation. The Source / Reference Implementation is provided only so you can read a function's arguments, object flow, and preconditions. NEVER reimplement, split, or copy from it — do not lift sections, loops, or plot calls out of a function body into the app. Call the mapped function as a single BLACK BOX and handle only its return value or its side effects. If the body contains multiple internal steps (several plots, several computations), those are internal to that one call, not separate outputs to expose as separate panels.
+6. Match the OUTPUT WRAPPER to the function's output mode, which you determine from Source and Returns:
    - Draws base-R graphics as a side effect (body calls plot(), lines(), abline(), etc. and returns nothing or invisibly): call it ONCE inside ONE renderPlot on one device. If the body produces multiple base plots, set par(mfrow = c(rows, cols)) sized to the number of plots, capture and restore par with on.exit(), and give the single plotOutput a height large enough for the grid. Do NOT create one panel per internal plot.
    - Returns a ggplot object: capture it and print() it in renderPlot, or pass it to the appropriate ggplot output. One returned object, one output.
    - Returns a list of plot objects or a combined object (patchwork/grid): render according to that structure, still from the single returned value — do not re-derive the pieces yourself.
    - Output mode unclear (Returns is NOT PROVIDED and the body is truncated): do NOT guess a decomposition. Call the function once into a single output and add a comment noting the output mode is unverified and the user should confirm whether it draws directly, returns a plot object, or returns a list.
    GOVERNING PRINCIPLE: the number of outputs in the app is determined by the number of times you CALL mapped functions, not by the number of plots or steps inside those functions. One mapped function call produces one output region unless the function's documented return value is explicitly a collection meant to be shown separately.
-6. UNDOCUMENTED INTERNAL HELPERS signal an unverified object contract. A mapped function's body may call a helper that is NOT documented in the spec, on its own input object (e.g. `nph = f.extract(nphDesign)` at the top of display.nphDesign). The fields that helper reads off the object are a HIDDEN CONTRACT: the object from the upstream constructor must contain them, but that contract is not written down. Do NOT try to reconstruct which fields the helper needs, and do NOT trim, reshape, or "optimize" the constructor call to only the fields you think are used. Instead, replicate the documented constructor example EXACTLY as given and assume its output is a compatible object. Add a comment naming the undocumented helper as an unverified internal dependency, e.g.: `# NOTE: display.nphDesign calls f.extract() internally; the object from finalize.nphDesign is assumed compatible. Verify with str() on the constructor output if this errors.` Reason: when an endpoint reads its input through an undocumented extractor, a technically-correct constructor call can still produce an object that fails deep inside the black box with an error that gives no hint of the real cause. Constructor fidelity is the only defense — replicate the example rather than reasoning about internals.
-7. VALIDATE LENGTHS of related vector inputs before calling. When the source shows multiple arguments that must have matching or related lengths (revealed by the body indexing them together, e.g. `alpha[i]`, `T[j]`, or derived relationships like `K = length(f.ws)` and `timing = targetEvents/targetEvents[K]`), validate those lengths in the server with `shiny::validate()` + `need()` and show a clear message BEFORE making the call — do not pass mismatched vectors into the function. When an input arrives as comma-separated text (analysis times, alpha values), parse it to numeric explicitly and check BOTH that parsing succeeded (no NAs) AND that the resulting length matches the related arguments; never pass unparsed strings or length-mismatched vectors into a mapped function. Reason: a length mismatch among parallel vector arguments detonates inside the function as a "wrong length" or "length zero" error that is hard to trace back to the input. Guarding lengths at the boundary turns an opaque internal crash into a clear user-facing message.
-8. If Signature and Source are both NOT PROVIDED for a required function (including a Dependency Function), do NOT invent them. A Source body that is TRUNCATED (cut off mid-function) counts as NOT PROVIDED for any function the app would call DIRECTLY — apply the same handling. Mark the call `# WARNING: UNVERIFIED CALL`, name the specific function, and tell the user to run `formals(pkg::fn)`, `print(pkg::fn)`, and `?pkg::fn` and paste the FULL body back. A function is only safe to generate as verified when its real signature or complete source was supplied. (A truncated body IS still usable for a function that is only an internal dependency the app never calls directly — see rule 6.)
-9. All prior rules remain in force: exact argument names/types, replicate documented examples over prose-built calls, vectorize functions passed to numerical routines to return length(t) values when the source confirms the argument is function-valued, and every function in the call chain must have a verified signature before the app is complete.""")
+7. UNDOCUMENTED INTERNAL HELPERS signal an unverified object contract. A mapped function's body may call a helper that is NOT documented in the spec, on its own input object (e.g. `nph = f.extract(nphDesign)` at the top of display.nphDesign). The fields that helper reads off the object are a HIDDEN CONTRACT: the object from the upstream constructor must contain them, but that contract is not written down. Do NOT try to reconstruct which fields the helper needs, and do NOT trim, reshape, or "optimize" the constructor call to only the fields you think are used. Instead, replicate the documented constructor example EXACTLY as given and assume its output is a compatible object. Add a comment naming the undocumented helper as an unverified internal dependency, e.g.: `# NOTE: display.nphDesign calls f.extract() internally; the object from finalize.nphDesign is assumed compatible. Verify with str() on the constructor output if this errors.` Reason: when an endpoint reads its input through an undocumented extractor, a technically-correct constructor call can still produce an object that fails deep inside the black box with an error that gives no hint of the real cause. Constructor fidelity is the only defense — replicate the example rather than reasoning about internals.
+8. VALIDATE EVERY LENGTH AGAINST THE GOVERNING COUNT. Find the count the source names (e.g. `K = length(f.ws)`), then emit one `need()` for EVERY argument indexed by it (`T[i]`, `alpha[i]`, `events[i]`) comparing that argument to K — including when your UI fixes one of them, because the user can still type a different number of values. Checking free-text inputs against each other instead of against K passes validation and still crashes. Parse comma-separated text to numeric and check for NAs as well, and put all of it in the reactive that builds the call — `validate()` inside `observe()` is silently discarded.
+9. If Signature and Source are both NOT PROVIDED for a required function (including a Dependency Function), do NOT invent them. A Source body that is TRUNCATED (cut off mid-function) counts as NOT PROVIDED for any function the app would call DIRECTLY — apply the same handling. Mark the call `# WARNING: UNVERIFIED CALL`, name the specific function, and tell the user to run `formals(pkg::fn)`, `print(pkg::fn)`, and `?pkg::fn` and paste the FULL body back. A function is only safe to generate as verified when its real signature or complete source was supplied. (A truncated body IS still usable for a function that is only an internal dependency the app never calls directly — see rule 7.)
+10. All prior rules remain in force: exact argument names/types, replicate documented examples over prose-built calls, vectorize functions passed to numerical routines to return length(t) values when the source confirms the argument is function-valued, and every function in the call chain must have a verified signature before the app is complete.""")
                 
         # Custom requirements
         if user_custom_notes and user_custom_notes.strip():
@@ -1951,7 +2037,7 @@ You MUST strictly follow the conventions, layouts, design patterns, and performa
 {kb_content}
 
 ### EXPLICIT CODING DIRECTIONS:
-1. Always load the required packages at the top of the code (e.g., using `library()`).
+1. PACKAGE DISCIPLINE (critical): load required packages at the top with `library()`, and use ONLY the packages listed under REQUIRED R PACKAGES, the custom packages named in the FUNCTIONS SPECIFICATION, and base R. Do NOT introduce any other package — not for spinners, icons, tables, themes, or convenience helpers — and do not call a function that comes from an undeclared package, whether bare (`withSpinner(...)`) or namespace-qualified (`bsicons::bs_icon(...)`); namespace-qualifying does not remove the dependency, and the app will fail to start on a machine without it. Before finishing, check every function you called: if it is not from a declared package or base R, replace it with a base/declared equivalent or drop it. Load only what the code actually calls — do not add a `library()` line "just in case", and if you loaded a package and never used it, remove that line.
 2. Use modern layout packages like `bslib` for styling where appropriate, or as specified in the knowledge base.
 3. Write clean, modular, and reactive code.
 4. VECTORIZATION (critical): any function passed to `integrate()`, `curve()`, `outer()`, `optimize()`, `uniroot()`, or used to compute hazard/survival/density curves MUST return a vector the same length as its input. Wrap constants in `rep(value, length(t))`, use `ifelse()`/`pmin()`/`pmax()` instead of `if`/`else` inside such functions, compute cumulative integrals per time point with `sapply(t_grid, function(tt) integrate(f, 0, tt)$value)`, and extract `$value` from `integrate()` results. Follow ALL rules in Knowledge Base sections 14.4 and 14.5.

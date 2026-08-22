@@ -23,6 +23,7 @@ if _START not in _src or _END not in _src:
 _ns = {"re": re}
 exec(_src[_src.index(_START):_src.index(_END)], _ns)
 extract_function_bodies = _ns["extract_function_bodies"]
+extract_function_signatures = _ns["extract_function_signatures"]
 
 R_SOURCE = r'''
 # 1. The original failure: function-valued default arguments.
@@ -147,7 +148,33 @@ for name, body in bodies.items():
     check(f"{name} does not swallow another definition", not swallowed or nested_ok, str(swallowed))
 
 print()
+print("--- signatures (formals) ---")
+sigs = extract_function_signatures(R_SOURCE)
+print("extracted:", sorted(sigs))
+print()
+
+# A function-valued default must be captured whole, not truncated at its paren.
+check("plot_AHR formals are complete",
+      sigs.get("plot_AHR", "").endswith("..."), repr(sigs.get("plot_AHR"))[:90])
+check("plot_AHR keeps a function-valued default intact",
+      "h0 = function(t){log(2)/12}" in sigs.get("plot_AHR", ""))
+
+# Anonymous functions in defaults are not top-level definitions.
+check("anonymous default is not recorded as its own function", "h0" not in sigs)
+check("nested inner function is not top-level", "inner" not in sigs)
+check("argument-position function is not top-level", "q" not in sigs)
+
+# A `)` inside a string default must not end the signature early.
+check("string literal containing ) does not truncate formals",
+      "other = 'a { b ( c'" in sigs.get("tricky_strings", ""),
+      repr(sigs.get("tricky_strings"))[:90])
+
+check("braceless one-liner still yields formals", sigs.get("one_liner") == "x")
+check("arrow_fn formals captured", "q = function(s){ s }" in sigs.get("arrow_fn", ""))
+check("outer_fn formals captured", sigs.get("outer_fn") == "a, b = 2")
+
+print()
 if failures:
     print(f"{len(failures)} check(s) failed: {', '.join(failures)}")
     sys.exit(1)
-print(f"All {len(bodies) + 13} extraction checks passed.")
+print(f"All {len(bodies) + 21} extraction checks passed.")
