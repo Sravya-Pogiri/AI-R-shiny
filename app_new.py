@@ -330,23 +330,62 @@ def parse_rd_file(rd_text):
             }
     return docs
 
+# Advance past a balanced open/close pair in R source, starting at an opening
+# delimiter. String literals and # comments are skipped so brackets inside them
+# do not throw off the depth count. Returns the index just past the match.
+def _skip_balanced(text, i, open_ch, close_ch):
+    depth = 0
+    n = len(text)
+    while i < n:
+        c = text[i]
+        if c in "\"'":
+            quote = c
+            i += 1
+            while i < n:
+                if text[i] == "\\":
+                    i += 2
+                    continue
+                if text[i] == quote:
+                    i += 1
+                    break
+                i += 1
+            continue
+        if c == "#":
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if c == open_ch:
+            depth += 1
+        elif c == close_ch:
+            depth -= 1
+            if depth == 0:
+                return i + 1
+        i += 1
+    return n
+
 # Extract {function_name: full_source} from raw R source using balanced-brace matching
 def extract_function_bodies(file_content):
     bodies = {}
     for match in re.finditer(r"([a-zA-Z0-9_\.]+)\s*(?:<-|=)\s*function\s*\(", file_content):
         func_name = match.group(1).strip()
-        brace_start = file_content.find("{", match.end())
+
+        # Walk the argument list to its closing paren BEFORE looking for the
+        # body. A default argument can itself be a function
+        # (h0 = function(t){log(2)/12}), and its braces would otherwise be
+        # mistaken for the body — truncating the source mid-signature.
+        args_end = _skip_balanced(file_content, match.end() - 1, "(", ")")
+
+        brace_start = file_content.find("{", args_end)
         if brace_start == -1:
             continue
-        depth = 1
-        i = brace_start + 1
-        while i < len(file_content) and depth > 0:
-            if file_content[i] == "{":
-                depth += 1
-            elif file_content[i] == "}":
-                depth -= 1
-            i += 1
-        bodies[func_name] = file_content[match.start():i]
+        # A braceless one-liner (f = function(x) x + 1) has no body to extract;
+        # the next "{" belongs to some later function. Skip rather than record
+        # a body that is not this function's.
+        if file_content[args_end:brace_start].strip():
+            continue
+
+        body_end = _skip_balanced(file_content, brace_start, "{", "}")
+        bodies[func_name] = file_content[match.start():body_end]
     return bodies
 
 # Parse roxygen (#') comment blocks from raw R source -> {func_name: metadata_dict}
