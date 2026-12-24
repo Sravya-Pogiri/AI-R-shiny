@@ -1,0 +1,13 @@
+{
+  "spec": "pROC_1",
+  "parses": false,
+  "starts": false,
+  "runs": false,
+  "bad_args": null,
+  "n_calls": 0,
+  "numbers": [],
+  "errors": "parse: /Users/Sravya/Projects/AI-R-shiny/evaluation/results/apps/pROC_1__full__2/app.R:71:14: unexpected input\n70:     } else {\n71:       NA_real%\n                 ^",
+  "timing": {
+    "end": 0
+  }
+}

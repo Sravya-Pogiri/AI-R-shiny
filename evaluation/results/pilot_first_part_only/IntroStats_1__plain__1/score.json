@@ -1,0 +1,13 @@
+{
+  "spec": "IntroStats_1",
+  "parses": false,
+  "starts": false,
+  "runs": false,
+  "bad_args": null,
+  "n_calls": 0,
+  "numbers": [],
+  "errors": "parse: attempt to use zero-length variable name",
+  "timing": {
+    "end": 0
+  }
+}

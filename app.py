@@ -314,8 +314,9 @@ def get_cached_github_package(owner, repo, branch=None, github_token=None):
 # Call LLM APIs using standard requests library
 def call_llm(provider, model_name, system_instruction, prompt, api_key, ollama_host=None):
     if provider == "Gemini":
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
-        headers = {"Content-Type": "application/json"}
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+        # Keep the key out of the URL: it would show up in error messages.
+        headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
         payload = {
             "contents": [
                 {

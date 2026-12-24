@@ -1,0 +1,13 @@
+{
+  "spec": "IntroStats_1",
+  "parses": false,
+  "starts": false,
+  "runs": false,
+  "bad_args": null,
+  "n_calls": 0,
+  "numbers": [],
+  "errors": "parse: /Users/Sravya/Projects/AI-R-shiny/evaluation/results/apps/IntroStats_1__full__1/app.R:11:0: unexpected end of input\n9:     title = \"Group 1 Statistics\",\n10:     numericInput(\"mean1\", \"Group 1 Mean\", value = 1\n   ^",
+  "timing": {
+    "end": 0
+  }
+}

@@ -1,0 +1,10 @@
+library(shiny)
+library(bslib)
+library(pROC)
+data(aSAH,package="pROC")
+ui<-page_fluid(selectInput("marker_a","marker_a",c("s100b","ndka","age"),"s100b"),selectInput("marker_b","marker_b",c("s100b","ndka","age"),"ndka"),numericInput("conf_level","conf_level",0.95),textOutput("p_value"),textOutput("ci_lower"))
+server<-function(input,output,session){
+output$p_value<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",roc.test(roc(aSAH$outcome,aSAH[[i$marker_a]],quiet=TRUE),roc(aSAH$outcome,aSAH[[i$marker_b]],quiet=TRUE),method='delong',paired=TRUE)$p.value)})
+output$ci_lower<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",ci.auc(roc(aSAH$outcome,aSAH[[i$marker_a]],quiet=TRUE),conf.level=i$conf_level,method='delong')[1])})
+}
+shinyApp(ui,server)

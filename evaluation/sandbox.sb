@@ -1,0 +1,7 @@
+(version 1)
+(allow default)
+(deny network-outbound)
+(allow network-outbound (remote ip "localhost:*") (remote unix-socket))
+(deny file-write*)
+(allow file-write* (subpath "/private/tmp") (subpath "/private/var/folders") (subpath "/dev"))
+(deny file-read* (regex #"/\.env$") (subpath (string-append (param "HOME") "/.ssh")) (subpath (string-append (param "HOME") "/Library/Keychains")))

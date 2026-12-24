@@ -1,0 +1,10 @@
+library(shiny)
+library(bslib)
+library(survival)
+ui<-page_fluid(numericInput("max_age","max_age",70),numericInput("day","day",365),navset_card_tab(nav_panel("Numbers",textOutput("median_surv"),textOutput("surv_prob")),nav_panel("Plot",plotOutput("main_plot"))))
+server<-function(input,output,session){
+output$median_surv<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",unname(summary(survfit(Surv(time,status)~1,data=subset(lung,age<=i$max_age)))$table['median']))})
+output$surv_prob<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",summary(survfit(Surv(time,status)~1,data=subset(lung,age<=i$max_age)),times=i$day)$surv)})
+output$main_plot<-renderPlot({i<-reactiveValuesToList(input);plot(survfit(Surv(time,status)~1,data=subset(lung,age<=i$max_age)))})
+}
+shinyApp(ui,server)

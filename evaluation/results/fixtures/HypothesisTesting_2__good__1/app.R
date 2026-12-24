@@ -1,0 +1,9 @@
+library(shiny)
+library(bslib)
+library(HypothesisTesting)
+ui<-page_fluid(selectInput("measure","measure",c("Sepal.Width","Sepal.Length"),"Sepal.Width"),selectInput("species1","species1",c("setosa","versicolor","virginica"),"versicolor"),selectInput("species2","species2",c("setosa","versicolor","virginica"),"virginica"),navset_card_tab(nav_panel("Numbers",textOutput("p_value")),nav_panel("Plot",plotOutput("main_plot"))))
+server<-function(input,output,session){
+output$p_value<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",z_test_from_data(iris,'Species',i$measure,i$species1,i$species2))})
+output$main_plot<-renderPlot({i<-reactiveValuesToList(input);z_test_from_data(iris,'Species',i$measure,i$species1,i$species2)})
+}
+shinyApp(ui,server)

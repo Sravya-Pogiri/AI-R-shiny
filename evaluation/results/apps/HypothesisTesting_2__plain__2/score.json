@@ -1,0 +1,37 @@
+{
+  "spec": "HypothesisTesting_2",
+  "parses": true,
+  "starts": true,
+  "runs": false,
+  "bad_args": [
+    "z_test_from_data(x=)",
+    "z_test_from_data(y=)",
+    "z_test_from_data(alternative=)"
+  ],
+  "n_calls": 1,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.000673529692190256,
+      "shown": "unused arguments (x = x2, y = x1, alternative = \"greater\")",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 5.5796367526284e-11,
+      "shown": "unused arguments (x = x2, y = x1, alternative = \"greater\")",
+      "match": false
+    }
+  ],
+  "errors": "p_value: unused arguments (x = x2, y = x1, alternative = \"greater\") || main_plot: unused arguments (x = x2, y = x1, alternative = \"greater\") || no output shown: main_plot",
+  "timing": {
+    "static": 0.3,
+    "up": 3.2,
+    "page": 3.5,
+    "first": 5.9,
+    "end": 9.1
+  },
+  "log": "  195: <Anonymous> |   194: stop |   193: test_result |   192: renderPlot [/private/var/folders/9v/rxqkm8qx74v02p8_z6w2ssdh0000gp/T/RtmpADqG9B/app17b4b50a2fa39/app.R#63] |    99: output$main_plot |     1: shiny::runApp"
+}

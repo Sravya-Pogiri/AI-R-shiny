@@ -1,0 +1,47 @@
+{
+  "spec": "IntroStats_1",
+  "parses": true,
+  "starts": true,
+  "runs": false,
+  "bad_args": [],
+  "n_calls": 2,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "t_stat",
+      "expected": 1.53498025510481,
+      "shown": null,
+      "match": false
+    },
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.132114607508312,
+      "shown": null,
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "t_stat",
+      "expected": 2.67261241912424,
+      "shown": null,
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 0.0106868165616328,
+      "shown": null,
+      "match": false
+    }
+  ],
+  "errors": "session crashed || no output shown: t_stat, p_value",
+  "timing": {
+    "static": 0.6,
+    "up": 23.7,
+    "page": 29.2,
+    "first": 30.7,
+    "end": 32.4
+  },
+  "log": "Listening on http://127.0.0.1:36273 | Warning: Error in observe: boom |   52: stop |   51: observe [/private/var/folders/9v/rxqkm8qx74v02p8_z6w2ssdh0000gp/T/RtmpU4rW7m/appf2b471732955/app.R#5] |   50: <observer> |    1: shiny::runApp"
+}

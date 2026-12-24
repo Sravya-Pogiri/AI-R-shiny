@@ -1,0 +1,12 @@
+library(shiny)
+library(bslib)
+library(survival)
+library(maxstat)
+data(DLBCL,package="maxstat")
+ui<-page_fluid(selectInput("marker","marker",c("MGE","IPI"),"MGE"),selectInput("pmethod","pmethod",c("Lau92","Lau94","HL"),"Lau92"),navset_card_tab(nav_panel("Numbers",textOutput("cutpoint"),textOutput("p_value")),nav_panel("Plot",plotOutput("main_plot"))))
+server<-function(input,output,session){
+output$cutpoint<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",unname(maxstat.test(as.formula(paste('Surv(time,cens)~',i$marker)),data=DLBCL,smethod='LogRank',pmethod=i$pmethod)$estimate))})
+output$p_value<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",as.numeric(maxstat.test(as.formula(paste('Surv(time,cens)~',i$marker)),data=DLBCL,smethod='LogRank',pmethod=i$pmethod)$p.value))})
+output$main_plot<-renderPlot({i<-reactiveValuesToList(input);plot(maxstat.test(as.formula(paste('Surv(time,cens)~',i$marker)),data=DLBCL,smethod='LogRank',pmethod=i$pmethod))})
+}
+shinyApp(ui,server)

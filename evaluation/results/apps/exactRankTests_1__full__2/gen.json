@@ -1,0 +1,26 @@
+{
+ "spec": "exactRankTests_1",
+ "condition": "full",
+ "rep": 2,
+ "seconds": 3.3,
+ "over_app_timeout": false,
+ "finish": "STOP",
+ "parts": 1,
+ "usage": {
+  "promptTokenCount": 24760,
+  "candidatesTokenCount": 773,
+  "totalTokenCount": 25533,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 24760
+   }
+  ],
+  "serviceTier": "standard"
+ },
+ "model": "gemini-3.5-flash-lite",
+ "corrected": false,
+ "code_changed": false,
+ "problems": "",
+ "warnings": []
+}

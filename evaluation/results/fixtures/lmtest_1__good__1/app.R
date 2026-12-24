@@ -1,0 +1,10 @@
+library(shiny)
+library(bslib)
+library(lmtest)
+data(ChickEgg,package="lmtest")
+ui<-page_fluid(selectInput("predictor","predictor",c("hp","wt","disp"),"hp"),selectInput("alternative","alternative",c("greater","two.sided","less"),"greater"),textOutput("bp_stat"),textOutput("dw_p"))
+server<-function(input,output,session){
+output$bp_stat<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",unname(bptest(as.formula(paste('mpg~',i$predictor)),data=mtcars)$statistic))})
+output$dw_p<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",dwtest(as.formula(paste('mpg~',i$predictor)),data=mtcars,alternative=i$alternative)$p.value)})
+}
+shinyApp(ui,server)

@@ -1,0 +1,10 @@
+library(shiny)
+library(bslib)
+library(maxstat)
+data(DLBCL,package="maxstat")
+ui<-page_fluid(numericInput("b","b",3),numericInput("p","p",0.05),numericInput("minprop","minprop",0.1),numericInput("maxprop","maxprop",0.9),textOutput("p_value"),textOutput("quantile"))
+server<-function(input,output,session){
+output$p_value<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",pLausen92(i$b,i$minprop,i$maxprop))})
+output$quantile<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",qLausen92(i$p,i$minprop,i$maxprop))})
+}
+shinyApp(ui,server)

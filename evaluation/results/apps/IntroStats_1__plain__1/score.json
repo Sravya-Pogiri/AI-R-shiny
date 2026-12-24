@@ -1,0 +1,52 @@
+{
+  "spec": "IntroStats_1",
+  "parses": true,
+  "starts": true,
+  "runs": false,
+  "bad_args": [
+    "two.mean.t(mean1=)",
+    "two.mean.t(sd1=)",
+    "two.mean.t(mean2=)",
+    "two.mean.t(sd2=)"
+  ],
+  "n_calls": 1,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "t_stat",
+      "expected": 1.53498025510481,
+      "shown": "unused arguments (mean1 = input$mean1, sd1 = input$sd1, mean2 = input$mean2, sd2",
+      "match": false
+    },
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.132114607508312,
+      "shown": "unused arguments (mean1 = input$mean1, sd1 = input$sd1, mean2 = input$mean2, sd2",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "t_stat",
+      "expected": 2.67261241912424,
+      "shown": "unused arguments (mean1 = input$mean1, sd1 = input$sd1, mean2 = input$mean2, sd2",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 0.0106868165616328,
+      "shown": "unused arguments (mean1 = input$mean1, sd1 = input$sd1, mean2 = input$mean2, sd2",
+      "match": false
+    }
+  ],
+  "errors": "t_stat: unused arguments (mean1 = input$mean1, sd1 = input$sd1, mean2 = input$mean2, sd2 = input$sd2) || p_value: unused arguments (mean1 = input$mean1, sd1 = input$sd1, mean2 = input$mean2, sd2 = input$sd2)",
+  "timing": {
+    "static": 0.1,
+    "up": 2.3,
+    "page": 2.8,
+    "first": 5,
+    "end": 8.3
+  },
+  "log": "  118: stop |   117: test_results |   116: renderText [/private/var/folders/9v/rxqkm8qx74v02p8_z6w2ssdh0000gp/T/Rtmpb6deps/app17bca475ea330/app.R#65] |   115: func |    99: output$p_value |     1: shiny::runApp"
+}

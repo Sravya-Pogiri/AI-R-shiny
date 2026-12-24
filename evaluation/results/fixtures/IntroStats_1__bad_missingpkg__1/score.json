@@ -1,0 +1,14 @@
+{
+  "spec": "IntroStats_1",
+  "parses": true,
+  "starts": false,
+  "runs": false,
+  "bad_args": [],
+  "n_calls": 2,
+  "numbers": [],
+  "errors": "did not start: Error in library(notARealPackage) :  |   there is no package called ‘notARealPackage’ | Calls: <Anonymous> ... sourceUTF8 -> eval -> eval -> ..stacktraceon.. -> library | In addition: Warning message: | package ‘shiny’ was built under R version 4.4.3  | Execution halted",
+  "timing": {
+    "static": 0.2,
+    "end": 1.2
+  }
+}

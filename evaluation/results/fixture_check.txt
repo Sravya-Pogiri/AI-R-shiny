@@ -1,0 +1,32 @@
+HypothesisTesting_1__bad_hiddenploterror__1: runs=False numbers=2/2 bad_args=[] main_plot: hidden || no output shown: main_plot
+HypothesisTesting_1__good__1: runs=True numbers=2/2 bad_args=[] 
+SCORER FAILED HypothesisTesting_2__good__1: Error: Chromote: timed out waiting for response to command Target.createTarget
+Execution halted
+
+IntroStats_1__bad_badarg__1: runs=False numbers=0/4 bad_args=['two.mean.t(mean1=)'] t_stat: unused argument (mean1 = i$mean1) || p_value: unused argument (mean1 = i$mean1)
+IntroStats_1__bad_crash__1: runs=False numbers=0/4 bad_args=[] session crashed || no output shown: t_stat, p_value
+IntroStats_1__bad_missinginput__1: runs=False numbers=2/4 bad_args=[] missing inputs: ["mean2"]
+IntroStats_1__bad_missingpkg__1: runs=False numbers=0/0 bad_args=[] did not start: Error in library(notARealPackage) :  |   there is no package called ‘notARealPackage’ | Calls: <Anonymous> ... sourceUTF8 -> eval -> eval -> ..st
+IntroStats_1__bad_syntax__1: runs=False numbers=0/0 bad_args=None parse: /Users/Sravya/Projects/AI-R-shiny/evaluation/results/fixtures/IntroStats_1__bad_syntax__1/app.R:10:0: unexpected end of input
+8: }
+9: shinyApp(ui,server
+
+IntroStats_1__bad_wrongnumber__1: runs=True numbers=2/4 bad_args=[] 
+IntroStats_1__good__1: runs=True numbers=4/4 bad_args=[] 
+IntroStats_2__good__1: runs=True numbers=4/4 bad_args=[] 
+IntroStats_2__good_bootswatch__1: runs=True numbers=4/4 bad_args=[] 
+IntroStats_2__good_googlefont__1: runs=True numbers=4/4 bad_args=[] 
+boot_1__good__1: runs=True numbers=4/4 bad_args=[] 
+boot_2__good__1: runs=True numbers=4/4 bad_args=[] 
+exactRankTests_1__good__1: runs=True numbers=4/4 bad_args=[] 
+exactRankTests_2__good__1: runs=True numbers=4/4 bad_args=[] 
+lmtest_1__good__1: runs=True numbers=4/4 bad_args=[] 
+lmtest_2__good__1: runs=True numbers=4/4 bad_args=[] 
+maxstat_1__bad_genericarg__1: runs=True numbers=2/4 bad_args=['maxstat.test(pvalue_method=)'] 
+maxstat_1__good__1: runs=True numbers=4/4 bad_args=[] 
+maxstat_2__good__1: runs=True numbers=4/4 bad_args=[] 
+pROC_1__good__1: runs=True numbers=4/4 bad_args=[] 
+pROC_2__good__1: runs=True numbers=4/4 bad_args=[] 
+survival_1__good__1: runs=True numbers=4/4 bad_args=[] 
+survival_2__good__1: runs=True numbers=4/4 bad_args=[] 
+scoring took 168s

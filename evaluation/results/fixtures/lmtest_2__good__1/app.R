@@ -1,0 +1,10 @@
+library(shiny)
+library(bslib)
+library(lmtest)
+data(ChickEgg,package="lmtest")
+ui<-page_fluid(selectInput("cause","cause",c("chicken","egg"),"chicken"),numericInput("order","order",3),textOutput("f_stat"),textOutput("p_value"))
+server<-function(input,output,session){
+output$f_stat<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",grangertest(ChickEgg[,i$cause],ChickEgg[,setdiff(c('chicken','egg'),i$cause)],order=i$order)$F[2])})
+output$p_value<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",grangertest(ChickEgg[,i$cause],ChickEgg[,setdiff(c('chicken','egg'),i$cause)],order=i$order)$`Pr(>F)`[2])})
+}
+shinyApp(ui,server)

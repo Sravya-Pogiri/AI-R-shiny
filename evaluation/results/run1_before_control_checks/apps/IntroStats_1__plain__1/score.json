@@ -1,0 +1,51 @@
+{
+  "spec": "IntroStats_1",
+  "parses": true,
+  "starts": true,
+  "runs": false,
+  "bad_args": [
+    "two.mean.t(y1.bar=)",
+    "two.mean.t(y2.bar=)",
+    "two.mean.t(var.equal=)"
+  ],
+  "n_calls": 2,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "t_stat",
+      "expected": 1.53498025510481,
+      "shown": "unused argument (var.equal = eq)",
+      "match": false
+    },
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.132114607508312,
+      "shown": "unused argument (var.equal = eq)",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "t_stat",
+      "expected": 2.67261241912424,
+      "shown": "unused argument (var.equal = eq)",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 0.0106868165616328,
+      "shown": "unused argument (var.equal = eq)",
+      "match": false
+    }
+  ],
+  "errors": "t_stat: unused argument (var.equal = eq) || p_value: unused argument (var.equal = eq)",
+  "timing": {
+    "static": 0.1,
+    "up": 1.2,
+    "page": 1.5,
+    "first": 3.6,
+    "end": 6.8
+  },
+  "log": "  118: stop |   117: test_result |   116: renderText [/private/var/folders/9v/rxqkm8qx74v02p8_z6w2ssdh0000gp/T/RtmpIX9QNd/app10bbd1fe9926a/app.R#89] |   115: func |    99: output$p_value |     1: shiny::runApp"
+}

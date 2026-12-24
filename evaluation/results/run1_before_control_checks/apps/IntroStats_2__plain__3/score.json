@@ -1,0 +1,49 @@
+{
+  "spec": "IntroStats_2",
+  "parses": true,
+  "starts": true,
+  "runs": true,
+  "bad_args": [
+    "ci.p(conf.level=)"
+  ],
+  "n_calls": 2,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "chisq",
+      "expected": 3.375,
+      "shown": "3.375",
+      "match": true
+    },
+    {
+      "scenario": "default",
+      "output": "ci_lower",
+      "expected": 0.191035535008809,
+      "shown": "0.191",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "chisq",
+      "expected": 3.06290879921017,
+      "shown": "3.0629",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "ci_lower",
+      "expected": 0.15566702155608,
+      "shown": "0.1557",
+      "match": true
+    }
+  ],
+  "errors": null,
+  "timing": {
+    "static": 0.1,
+    "up": 2.2,
+    "page": 2.6,
+    "first": 4.8,
+    "end": 8
+  },
+  "log": null
+}

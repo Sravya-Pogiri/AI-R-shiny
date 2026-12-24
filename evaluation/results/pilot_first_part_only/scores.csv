@@ -1,0 +1,16 @@
+spec,package,group,condition,rep,runs,numbers_correct,fully_correct,args_ok,over_60s,finish,model,seconds,errors
+IntroStats_1,IntroStats,specialized,full,1,0,0.0,0,0,0,STOP,gemini-3.5-flash-lite,3.6,"parse: /Users/Sravya/Projects/AI-R-shiny/evaluation/results/apps/IntroStats_1__full__1/app.R:11:0: unexpected end of input
+9:     title = ""Group 1 Statistics"",
+10:     numericInput(""mean1"", ""Group 1 Mean"", value = 1
+   ^"
+IntroStats_1,IntroStats,specialized,full,2,1,1.0,1,1,0,STOP,gemini-3.5-flash-lite,2.2,
+IntroStats_1,IntroStats,specialized,full,3,1,1.0,1,1,0,STOP,gemini-3.5-flash-lite,2.3,
+IntroStats_1,IntroStats,specialized,plain,1,0,0.0,0,0,0,STOP,gemini-3.5-flash-lite,5.9,parse: attempt to use zero-length variable name
+IntroStats_1,IntroStats,specialized,plain,2,0,0.0,0,0,0,STOP,gemini-3.5-flash-lite,1.7,"t_stat: unused arguments (y1.bar = input$mean1, y2.bar = input$mean2, pooled = eq) || p_value: unused arguments (y1.bar = input$mean1, y2.bar = input$mean2, pooled = eq)"
+IntroStats_1,IntroStats,specialized,plain,3,0,0.0,0,0,0,STOP,gemini-3.5-flash-lite,3.1,"t_stat: unused arguments (y1.bar = input$mean1, y2.bar = input$mean2, alternative = ""two.sided"", mu = 0, var.equal = eq) || p_value: unused arguments (y1.bar = input$mean1, y2.bar = input$mean2, alternative = ""two.sided"", mu = 0, var.equal = eq)"
+IntroStats_2,IntroStats,specialized,full,1,1,1.0,1,1,0,STOP,gemini-3.5-flash-lite,7.1,
+IntroStats_2,IntroStats,specialized,full,2,1,1.0,1,1,0,STOP,gemini-3.5-flash-lite,4.5,
+IntroStats_2,IntroStats,specialized,full,3,1,1.0,1,1,0,STOP,gemini-3.5-flash-lite,7.6,
+IntroStats_2,IntroStats,specialized,plain,1,1,0.5,0,0,0,STOP,gemini-3.5-flash-lite,5.7,
+IntroStats_2,IntroStats,specialized,plain,2,0,0.0,0,0,0,STOP,gemini-3.5-flash-lite,6.7,ci_lower: unused argument (conf.level = input$conf_level)
+IntroStats_2,IntroStats,specialized,plain,3,0,0.0,0,0,0,STOP,gemini-3.5-flash-lite,5.7,no output shown: chisq

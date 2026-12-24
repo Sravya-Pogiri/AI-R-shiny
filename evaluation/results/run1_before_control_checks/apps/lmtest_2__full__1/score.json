@@ -1,0 +1,47 @@
+{
+  "spec": "lmtest_2",
+  "parses": true,
+  "starts": true,
+  "runs": true,
+  "bad_args": [],
+  "n_calls": 1,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "f_stat",
+      "expected": 0.5916153294547,
+      "shown": "0.5916",
+      "match": true
+    },
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.6237862003924,
+      "shown": "0.6238",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "f_stat",
+      "expected": 8.81747280331775,
+      "shown": "8.8175",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 0.000560165105043557,
+      "shown": "6e-04",
+      "match": true
+    }
+  ],
+  "errors": null,
+  "timing": {
+    "static": 0.1,
+    "up": 2.1,
+    "page": 2.4,
+    "first": 3.5,
+    "end": 5.6
+  },
+  "log": null
+}

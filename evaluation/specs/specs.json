@@ -1,0 +1,699 @@
+[
+ {
+  "id": "survival_1",
+  "package": "survival",
+  "group": "common",
+  "title": "Kaplan-Meier explorer",
+  "functions": [
+   "survfit"
+  ],
+  "task": "Use the built-in `lung` data. Keep patients with age <= the maximum age. Fit one overall Kaplan-Meier curve (time, status) and plot it. Show the median survival time and the estimated survival probability at the chosen day.",
+  "inputs": [
+   [
+    "max_age",
+    "numeric",
+    70,
+    null
+   ],
+   [
+    "day",
+    "numeric",
+    365,
+    null
+   ]
+  ],
+  "outputs": {
+   "median_surv": "unname(summary(survfit(Surv(time,status)~1,data=subset(lung,age<=i$max_age)))$table['median'])",
+   "surv_prob": "summary(survfit(Surv(time,status)~1,data=subset(lung,age<=i$max_age)),times=i$day)$surv"
+  },
+  "changed": {
+   "max_age": 60,
+   "day": 200
+  },
+  "plot": true,
+  "also": []
+ },
+ {
+  "id": "survival_2",
+  "package": "survival",
+  "group": "common",
+  "title": "Cox regression and group comparison",
+  "functions": [
+   "coxph",
+   "survdiff"
+  ],
+  "task": "Use the built-in `lung` data. Fit a Cox model of (time, status) on the single chosen covariate, entered as numeric, with the chosen ties method, and show its hazard ratio. Also compare survival between the sexes with survdiff using the chosen rho, and show the chi-square statistic.",
+  "inputs": [
+   [
+    "covariate",
+    "select",
+    "age",
+    [
+     "age",
+     "ph.ecog",
+     "wt.loss"
+    ]
+   ],
+   [
+    "ties",
+    "select",
+    "efron",
+    [
+     "efron",
+     "breslow"
+    ]
+   ],
+   [
+    "rho",
+    "numeric",
+    0,
+    null
+   ]
+  ],
+  "outputs": {
+   "hazard_ratio": "unname(exp(coef(coxph(as.formula(paste('Surv(time,status)~',i$covariate)),data=lung,ties=i$ties))))",
+   "chisq": "survdiff(Surv(time,status)~sex,data=lung,rho=i$rho)$chisq"
+  },
+  "changed": {
+   "covariate": "ph.ecog",
+   "ties": "breslow",
+   "rho": 1
+  },
+  "plot": false,
+  "also": []
+ },
+ {
+  "id": "pROC_1",
+  "package": "pROC",
+  "group": "common",
+  "title": "ROC curve and best threshold",
+  "functions": [
+   "roc",
+   "auc",
+   "coords"
+  ],
+  "task": "Use the package's `aSAH` data. Build the ROC curve for `outcome` using the chosen marker and plot it. Show the AUC and the sensitivity at the best threshold by the Youden criterion.",
+  "inputs": [
+   [
+    "marker",
+    "select",
+    "s100b",
+    [
+     "s100b",
+     "ndka",
+     "age"
+    ]
+   ]
+  ],
+  "outputs": {
+   "auc": "as.numeric(auc(roc(aSAH$outcome,aSAH[[i$marker]],quiet=TRUE)))",
+   "sensitivity": "coords(roc(aSAH$outcome,aSAH[[i$marker]],quiet=TRUE),'best',best.method='youden',ret='sensitivity')[1,1]"
+  },
+  "changed": {
+   "marker": "ndka"
+  },
+  "plot": true,
+  "also": []
+ },
+ {
+  "id": "pROC_2",
+  "package": "pROC",
+  "group": "common",
+  "title": "Compare two markers",
+  "functions": [
+   "roc",
+   "ci.auc",
+   "roc.test"
+  ],
+  "task": "Use the package's `aSAH` data with `outcome` as the response. Compare the ROC curves of marker A and marker B with a paired, two-sided DeLong test and show the p-value. Also show the lower limit of the DeLong confidence interval for the AUC of marker A at the chosen confidence level.",
+  "inputs": [
+   [
+    "marker_a",
+    "select",
+    "s100b",
+    [
+     "s100b",
+     "ndka",
+     "age"
+    ]
+   ],
+   [
+    "marker_b",
+    "select",
+    "ndka",
+    [
+     "s100b",
+     "ndka",
+     "age"
+    ]
+   ],
+   [
+    "conf_level",
+    "numeric",
+    0.95,
+    null
+   ]
+  ],
+  "outputs": {
+   "p_value": "roc.test(roc(aSAH$outcome,aSAH[[i$marker_a]],quiet=TRUE),roc(aSAH$outcome,aSAH[[i$marker_b]],quiet=TRUE),method='delong',paired=TRUE)$p.value",
+   "ci_lower": "ci.auc(roc(aSAH$outcome,aSAH[[i$marker_a]],quiet=TRUE),conf.level=i$conf_level,method='delong')[1]"
+  },
+  "changed": {
+   "marker_b": "age",
+   "conf_level": 0.9
+  },
+  "plot": false,
+  "also": []
+ },
+ {
+  "id": "boot_1",
+  "package": "boot",
+  "group": "common",
+  "title": "Leave-one-out cross-validation",
+  "functions": [
+   "cv.glm"
+  ],
+  "task": "Use the built-in `mtcars` data. Fit a Gaussian glm of mpg on poly(hp, degree) and estimate its prediction error by leave-one-out cross-validation. Show the raw and the bias-adjusted cross-validation estimates.",
+  "inputs": [
+   [
+    "degree",
+    "numeric",
+    2,
+    null
+   ]
+  ],
+  "outputs": {
+   "cv_raw": "cv.glm(mtcars,glm(as.formula(paste0('mpg~poly(hp,',i$degree,')')),data=mtcars))$delta[1]",
+   "cv_adjusted": "cv.glm(mtcars,glm(as.formula(paste0('mpg~poly(hp,',i$degree,')')),data=mtcars))$delta[2]"
+  },
+  "changed": {
+   "degree": 1
+  },
+  "plot": false,
+  "also": []
+ },
+ {
+  "id": "boot_2",
+  "package": "boot",
+  "group": "common",
+  "title": "ABC confidence interval for a ratio",
+  "functions": [
+   "abc.ci"
+  ],
+  "task": "Use the package's `city` data. Compute the nonparametric ABC confidence interval for the ratio sum(x) / sum(u) at the chosen confidence level. Show the lower and upper limits.",
+  "inputs": [
+   [
+    "conf_level",
+    "numeric",
+    0.95,
+    null
+   ]
+  ],
+  "outputs": {
+   "lower": "abc.ci(city,function(d,w) sum(d$x*w)/sum(d$u*w),conf=i$conf_level)[2]",
+   "upper": "abc.ci(city,function(d,w) sum(d$x*w)/sum(d$u*w),conf=i$conf_level)[3]"
+  },
+  "changed": {
+   "conf_level": 0.9
+  },
+  "plot": false,
+  "also": []
+ },
+ {
+  "id": "lmtest_1",
+  "package": "lmtest",
+  "group": "common",
+  "title": "Regression diagnostics",
+  "functions": [
+   "bptest",
+   "dwtest"
+  ],
+  "task": "Use the built-in `mtcars` data. Fit mpg on the chosen single predictor. Show the studentized Breusch-Pagan statistic and the p-value of the Durbin-Watson test with the chosen alternative.",
+  "inputs": [
+   [
+    "predictor",
+    "select",
+    "hp",
+    [
+     "hp",
+     "wt",
+     "disp"
+    ]
+   ],
+   [
+    "alternative",
+    "select",
+    "greater",
+    [
+     "greater",
+     "two.sided",
+     "less"
+    ]
+   ]
+  ],
+  "outputs": {
+   "bp_stat": "unname(bptest(as.formula(paste('mpg~',i$predictor)),data=mtcars)$statistic)",
+   "dw_p": "dwtest(as.formula(paste('mpg~',i$predictor)),data=mtcars,alternative=i$alternative)$p.value"
+  },
+  "changed": {
+   "predictor": "wt",
+   "alternative": "two.sided"
+  },
+  "plot": false,
+  "also": []
+ },
+ {
+  "id": "lmtest_2",
+  "package": "lmtest",
+  "group": "common",
+  "title": "Granger causality",
+  "functions": [
+   "grangertest"
+  ],
+  "task": "Use the package's `ChickEgg` data. Test whether the chosen cause series Granger-causes the other series at the chosen lag order. Show the F statistic and its p-value.",
+  "inputs": [
+   [
+    "cause",
+    "select",
+    "chicken",
+    [
+     "chicken",
+     "egg"
+    ]
+   ],
+   [
+    "order",
+    "numeric",
+    3,
+    null
+   ]
+  ],
+  "outputs": {
+   "f_stat": "grangertest(ChickEgg[,i$cause],ChickEgg[,setdiff(c('chicken','egg'),i$cause)],order=i$order)$F[2]",
+   "p_value": "grangertest(ChickEgg[,i$cause],ChickEgg[,setdiff(c('chicken','egg'),i$cause)],order=i$order)$`Pr(>F)`[2]"
+  },
+  "changed": {
+   "cause": "egg",
+   "order": 2
+  },
+  "plot": false,
+  "also": []
+ },
+ {
+  "id": "maxstat_1",
+  "package": "maxstat",
+  "group": "specialized",
+  "title": "Survival cutpoint finder",
+  "functions": [
+   "maxstat.test"
+  ],
+  "task": "Use the package's `DLBCL` data. Find the cutpoint of the chosen marker that best separates survival (time, cens) using maximally selected log-rank statistics with the chosen p-value approximation. Plot the test result. Show the estimated cutpoint and the p-value.",
+  "inputs": [
+   [
+    "marker",
+    "select",
+    "MGE",
+    [
+     "MGE",
+     "IPI"
+    ]
+   ],
+   [
+    "pmethod",
+    "select",
+    "Lau92",
+    [
+     "Lau92",
+     "Lau94",
+     "HL"
+    ]
+   ]
+  ],
+  "outputs": {
+   "cutpoint": "unname(maxstat.test(as.formula(paste('Surv(time,cens)~',i$marker)),data=DLBCL,smethod='LogRank',pmethod=i$pmethod)$estimate)",
+   "p_value": "as.numeric(maxstat.test(as.formula(paste('Surv(time,cens)~',i$marker)),data=DLBCL,smethod='LogRank',pmethod=i$pmethod)$p.value)"
+  },
+  "changed": {
+   "pmethod": "Lau94"
+  },
+  "plot": true,
+  "also": [
+   "survival"
+  ]
+ },
+ {
+  "id": "maxstat_2",
+  "package": "maxstat",
+  "group": "specialized",
+  "title": "Approximate p-values and quantiles",
+  "functions": [
+   "pLausen92",
+   "qLausen92"
+  ],
+  "task": "For maximally selected rank statistics with the chosen minimum and maximum proportions, show the approximate p-value for the observed statistic b, and the quantile of the statistic for the chosen upper-tail probability p, both by the Lausen and Schumacher (1992) approximation.",
+  "inputs": [
+   [
+    "b",
+    "numeric",
+    3,
+    null
+   ],
+   [
+    "p",
+    "numeric",
+    0.05,
+    null
+   ],
+   [
+    "minprop",
+    "numeric",
+    0.1,
+    null
+   ],
+   [
+    "maxprop",
+    "numeric",
+    0.9,
+    null
+   ]
+  ],
+  "outputs": {
+   "p_value": "pLausen92(i$b,i$minprop,i$maxprop)",
+   "quantile": "qLausen92(i$p,i$minprop,i$maxprop)"
+  },
+  "changed": {
+   "b": 2.8,
+   "p": 0.1,
+   "minprop": 0.2,
+   "maxprop": 0.8
+  },
+  "plot": false,
+  "also": []
+ },
+ {
+  "id": "exactRankTests_1",
+  "package": "exactRankTests",
+  "group": "specialized",
+  "title": "Exact Wilcoxon test",
+  "functions": [
+   "wilcox.exact"
+  ],
+  "task": "Let the user type two independent samples as comma-separated numbers. Run the exact two-sided Wilcoxon rank sum test with a confidence interval. Show the p-value and the estimated difference in location (sample X minus sample Y).",
+  "inputs": [
+   [
+    "x_values",
+    "text",
+    "1.1,2.2,3.3,4.1",
+    null
+   ],
+   [
+    "y_values",
+    "text",
+    "2.5,3.9,5,6.1,7",
+    null
+   ]
+  ],
+  "outputs": {
+   "p_value": "wilcox.exact(as.numeric(strsplit(i$x_values, \",\")[[1]]),as.numeric(strsplit(i$y_values, \",\")[[1]]),conf.int=TRUE)$p.value",
+   "difference": "unname(wilcox.exact(as.numeric(strsplit(i$x_values, \",\")[[1]]),as.numeric(strsplit(i$y_values, \",\")[[1]]),conf.int=TRUE)$estimate)"
+  },
+  "changed": {
+   "x_values": "3,5,8,9,12",
+   "y_values": "1,2,4,6"
+  },
+  "plot": false,
+  "also": []
+ },
+ {
+  "id": "exactRankTests_2",
+  "package": "exactRankTests",
+  "group": "specialized",
+  "title": "Exact permutation test",
+  "functions": [
+   "perm.test"
+  ],
+  "task": "Let the user type two independent samples as comma-separated whole numbers. Run the exact two-sample permutation test of X against Y with the chosen alternative. Show the test statistic and the p-value.",
+  "inputs": [
+   [
+    "x_values",
+    "text",
+    "1,2,3,4",
+    null
+   ],
+   [
+    "y_values",
+    "text",
+    "3,5,6,7,8",
+    null
+   ],
+   [
+    "alternative",
+    "select",
+    "less",
+    [
+     "two.sided",
+     "less",
+     "greater"
+    ]
+   ]
+  ],
+  "outputs": {
+   "statistic": "unname(perm.test(as.numeric(strsplit(i$x_values, \",\")[[1]]),as.numeric(strsplit(i$y_values, \",\")[[1]]),alternative=i$alternative,exact=TRUE)$statistic)",
+   "p_value": "perm.test(as.numeric(strsplit(i$x_values, \",\")[[1]]),as.numeric(strsplit(i$y_values, \",\")[[1]]),alternative=i$alternative,exact=TRUE)$p.value"
+  },
+  "changed": {
+   "x_values": "4,6,9,11",
+   "alternative": "two.sided"
+  },
+  "plot": false,
+  "also": []
+ },
+ {
+  "id": "IntroStats_1",
+  "package": "IntroStats",
+  "group": "specialized",
+  "title": "Two-sample t test from summaries",
+  "functions": [
+   "two.mean.t"
+  ],
+  "task": "Let the user enter the mean, sample size and standard deviation of two independent groups and choose whether equal variances are assumed (if not, use Welch). Run the two-sided test that the means are equal. Show the t statistic and the p-value.",
+  "inputs": [
+   [
+    "mean1",
+    "numeric",
+    10,
+    null
+   ],
+   [
+    "n1",
+    "numeric",
+    20,
+    null
+   ],
+   [
+    "sd1",
+    "numeric",
+    2,
+    null
+   ],
+   [
+    "mean2",
+    "numeric",
+    8.8,
+    null
+   ],
+   [
+    "n2",
+    "numeric",
+    25,
+    null
+   ],
+   [
+    "sd2",
+    "numeric",
+    3,
+    null
+   ],
+   [
+    "equal_var",
+    "select",
+    "yes",
+    [
+     "yes",
+     "no"
+    ]
+   ]
+  ],
+  "outputs": {
+   "t_stat": "two.mean.t(x1bar=i$mean1,n1=i$n1,s1=i$sd1,x2bar=i$mean2,n2=i$n2,s2=i$sd2,equal.variance=i$equal_var=='yes')$t0",
+   "p_value": "two.mean.t(x1bar=i$mean1,n1=i$n1,s1=i$sd1,x2bar=i$mean2,n2=i$n2,s2=i$sd2,equal.variance=i$equal_var=='yes')$p"
+  },
+  "changed": {
+   "mean2": 8,
+   "equal_var": "no"
+  },
+  "plot": false,
+  "also": []
+ },
+ {
+  "id": "IntroStats_2",
+  "package": "IntroStats",
+  "group": "specialized",
+  "title": "Two proportions",
+  "functions": [
+   "chisq.two.p",
+   "ci.p"
+  ],
+  "task": "Let the user enter responders and sample sizes for two groups. Show the chi-square statistic with continuity correction for comparing the two proportions. Also show the lower limit of the Wilson Score confidence interval for the group 1 proportion at the chosen confidence level.",
+  "inputs": [
+   [
+    "r1",
+    "numeric",
+    15,
+    null
+   ],
+   [
+    "n1",
+    "numeric",
+    50,
+    null
+   ],
+   [
+    "r2",
+    "numeric",
+    25,
+    null
+   ],
+   [
+    "n2",
+    "numeric",
+    50,
+    null
+   ],
+   [
+    "conf_level",
+    "numeric",
+    0.95,
+    null
+   ]
+  ],
+  "outputs": {
+   "chisq": "unname(chisq.two.p(r1=i$r1,n1=i$n1,r2=i$r2,n2=i$n2,correct=TRUE)$chisq)",
+   "ci_lower": "ci.p(r=i$r1,n=i$n1,conflev=i$conf_level,method='Wilson Score')[1]"
+  },
+  "changed": {
+   "r1": 12,
+   "n2": 60,
+   "conf_level": 0.9
+  },
+  "plot": false,
+  "also": []
+ },
+ {
+  "id": "HypothesisTesting_1",
+  "package": "HypothesisTesting",
+  "group": "specialized",
+  "title": "Z test from summaries",
+  "functions": [
+   "z_test_from_agg"
+  ],
+  "task": "Let the user enter the mean, standard deviation and sample size of groups A and B. Run the package's one-sided z test that the mean of B is greater than the mean of A, and show the p-value and the plot the package draws.",
+  "inputs": [
+   [
+    "mean_a",
+    "numeric",
+    5,
+    null
+   ],
+   [
+    "sd_a",
+    "numeric",
+    2,
+    null
+   ],
+   [
+    "n_a",
+    "numeric",
+    40,
+    null
+   ],
+   [
+    "mean_b",
+    "numeric",
+    5.6,
+    null
+   ],
+   [
+    "sd_b",
+    "numeric",
+    2.5,
+    null
+   ],
+   [
+    "n_b",
+    "numeric",
+    50,
+    null
+   ]
+  ],
+  "outputs": {
+   "p_value": "z_test_from_agg(mean_a=i$mean_a,mean_b=i$mean_b,sd_a=i$sd_a,sd_b=i$sd_b,n_a=i$n_a,n_b=i$n_b)"
+  },
+  "changed": {
+   "mean_b": 6,
+   "n_a": 60
+  },
+  "plot": true,
+  "also": []
+ },
+ {
+  "id": "HypothesisTesting_2",
+  "package": "HypothesisTesting",
+  "group": "specialized",
+  "title": "Z test from raw data",
+  "functions": [
+   "z_test_from_data"
+  ],
+  "task": "Use the built-in `iris` data. Compare the chosen measurement between two chosen species with the package's one-sided z test that the mean of species 2 is greater than the mean of species 1. Show the p-value and the plot the package draws.",
+  "inputs": [
+   [
+    "measure",
+    "select",
+    "Sepal.Width",
+    [
+     "Sepal.Width",
+     "Sepal.Length"
+    ]
+   ],
+   [
+    "species1",
+    "select",
+    "versicolor",
+    [
+     "setosa",
+     "versicolor",
+     "virginica"
+    ]
+   ],
+   [
+    "species2",
+    "select",
+    "virginica",
+    [
+     "setosa",
+     "versicolor",
+     "virginica"
+    ]
+   ]
+  ],
+  "outputs": {
+   "p_value": "z_test_from_data(iris,'Species',i$measure,i$species1,i$species2)"
+  },
+  "changed": {
+   "species1": "virginica",
+   "species2": "setosa"
+  },
+  "plot": true,
+  "also": []
+ }
+]

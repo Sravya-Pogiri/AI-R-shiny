@@ -1,0 +1,47 @@
+{
+  "spec": "pROC_1",
+  "parses": true,
+  "starts": true,
+  "runs": false,
+  "bad_args": [],
+  "n_calls": 3,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "auc",
+      "expected": 0.731368563685637,
+      "shown": "0.7314",
+      "match": true
+    },
+    {
+      "scenario": "default",
+      "output": "sensitivity",
+      "expected": 0.634146341463415,
+      "shown": "0.6341",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "auc",
+      "expected": 0.611957994579946,
+      "shown": "0.6120",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "sensitivity",
+      "expected": 0.707317073170732,
+      "shown": "0.7073",
+      "match": true
+    }
+  ],
+  "errors": "main_plot: non-numeric argument to binary operator || no output shown: main_plot",
+  "timing": {
+    "static": 0.1,
+    "up": 1.9,
+    "page": 2.2,
+    "first": 3.3,
+    "end": 5.5
+  },
+  "log": "    1: shiny::runApp | Warning: Error in -: non-numeric argument to binary operator |   193: points |   192: renderPlot [/private/var/folders/9v/rxqkm8qx74v02p8_z6w2ssdh0000gp/T/RtmpLCSnHu/app181ff282b66b8/app.R#75] |    99: output$main_plot |     1: shiny::runApp"
+}

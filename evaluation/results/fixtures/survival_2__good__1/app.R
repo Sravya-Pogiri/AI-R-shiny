@@ -1,0 +1,9 @@
+library(shiny)
+library(bslib)
+library(survival)
+ui<-page_fluid(selectInput("covariate","covariate",c("age","ph.ecog","wt.loss"),"age"),selectInput("ties","ties",c("efron","breslow"),"efron"),numericInput("rho","rho",0),textOutput("hazard_ratio"),textOutput("chisq"))
+server<-function(input,output,session){
+output$hazard_ratio<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",unname(exp(coef(coxph(as.formula(paste('Surv(time,status)~',i$covariate)),data=lung,ties=i$ties)))))})
+output$chisq<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",survdiff(Surv(time,status)~sex,data=lung,rho=i$rho)$chisq)})
+}
+shinyApp(ui,server)

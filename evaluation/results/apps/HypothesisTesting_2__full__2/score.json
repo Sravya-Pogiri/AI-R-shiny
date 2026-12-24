@@ -1,0 +1,33 @@
+{
+  "spec": "HypothesisTesting_2",
+  "parses": true,
+  "starts": true,
+  "runs": true,
+  "bad_args": [],
+  "n_calls": 1,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.000673529692190256,
+      "shown": "7e-04",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 5.5796367526284e-11,
+      "shown": "0.0000",
+      "match": true
+    }
+  ],
+  "errors": null,
+  "timing": {
+    "static": 0.1,
+    "up": 6.2,
+    "page": 8.7,
+    "first": 11.8,
+    "end": 15.1
+  },
+  "log": null
+}

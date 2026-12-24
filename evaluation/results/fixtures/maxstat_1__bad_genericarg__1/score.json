@@ -1,0 +1,49 @@
+{
+  "spec": "maxstat_1",
+  "parses": true,
+  "starts": true,
+  "runs": true,
+  "bad_args": [
+    "maxstat.test(pvalue_method=)"
+  ],
+  "n_calls": 3,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "cutpoint",
+      "expected": 0.186052631578947,
+      "shown": "0.1861",
+      "match": true
+    },
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.0354762485549332,
+      "shown": "NA",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "cutpoint",
+      "expected": 0.186052631578947,
+      "shown": "0.1861",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 0.0238683220178731,
+      "shown": "NA",
+      "match": false
+    }
+  ],
+  "errors": null,
+  "timing": {
+    "static": 0.6,
+    "up": 2.3,
+    "page": 2.6,
+    "first": 5.9,
+    "end": 10.2
+  },
+  "log": null
+}

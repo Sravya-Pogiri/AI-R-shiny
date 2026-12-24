@@ -1,0 +1,9 @@
+library(shiny)
+library(bslib)
+library(boot)
+ui<-page_fluid(numericInput("degree","degree",2),textOutput("cv_raw"),textOutput("cv_adjusted"))
+server<-function(input,output,session){
+output$cv_raw<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",cv.glm(mtcars,glm(as.formula(paste0('mpg~poly(hp,',i$degree,')')),data=mtcars))$delta[1])})
+output$cv_adjusted<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",cv.glm(mtcars,glm(as.formula(paste0('mpg~poly(hp,',i$degree,')')),data=mtcars))$delta[2])})
+}
+shinyApp(ui,server)

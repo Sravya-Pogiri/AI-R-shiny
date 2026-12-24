@@ -1,0 +1,47 @@
+{
+  "spec": "maxstat_1",
+  "parses": true,
+  "starts": true,
+  "runs": false,
+  "bad_args": [],
+  "n_calls": 1,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "cutpoint",
+      "expected": 0.186052631578947,
+      "shown": "'arg' should be “LogRank”",
+      "match": false
+    },
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.0354762485549332,
+      "shown": "'arg' should be “LogRank”",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "cutpoint",
+      "expected": 0.186052631578947,
+      "shown": "'arg' should be “LogRank”",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 0.0238683220178731,
+      "shown": "'arg' should be “LogRank”",
+      "match": false
+    }
+  ],
+  "errors": "cutpoint: 'arg' should be “LogRank” || p_value: 'arg' should be “LogRank” || main_plot: 'arg' should be “LogRank” || no output shown: main_plot",
+  "timing": {
+    "static": 0.7,
+    "up": 2.5,
+    "page": 2.9,
+    "first": 4.5,
+    "end": 6.8
+  },
+  "log": "  196: <Anonymous> |   195: stop |   194: res |   192: renderPlot [/private/var/folders/9v/rxqkm8qx74v02p8_z6w2ssdh0000gp/T/Rtmp1nv2Ui/app180fc6f10a3cf/app.R#53] |    99: output$main_plot |     1: shiny::runApp"
+}

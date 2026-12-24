@@ -1,0 +1,29 @@
+{
+ "spec": "HypothesisTesting_2",
+ "condition": "full",
+ "rep": 3,
+ "seconds": 3.0,
+ "over_app_timeout": false,
+ "finish": "STOP",
+ "parts": 1,
+ "usage": {
+  "promptTokenCount": 23515,
+  "candidatesTokenCount": 648,
+  "totalTokenCount": 24163,
+  "cachedContentTokenCount": 21028,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 23515
+   }
+  ],
+  "cacheTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 21028
+   }
+  ],
+  "serviceTier": "standard"
+ },
+ "model": "gemini-3.5-flash-lite"
+}

@@ -1,0 +1,26 @@
+{
+ "spec": "lmtest_1",
+ "condition": "full",
+ "rep": 1,
+ "seconds": 2.7,
+ "over_app_timeout": false,
+ "finish": "STOP",
+ "parts": 1,
+ "usage": {
+  "promptTokenCount": 26565,
+  "candidatesTokenCount": 689,
+  "totalTokenCount": 27254,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 26565
+   }
+  ],
+  "serviceTier": "standard"
+ },
+ "model": "gemini-3.5-flash-lite",
+ "corrected": false,
+ "code_changed": false,
+ "problems": "",
+ "warnings": []
+}

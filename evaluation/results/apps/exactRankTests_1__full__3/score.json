@@ -1,0 +1,47 @@
+{
+  "spec": "exactRankTests_1",
+  "parses": true,
+  "starts": true,
+  "runs": true,
+  "bad_args": [],
+  "n_calls": 1,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.111111111111111,
+      "shown": "0.1111",
+      "match": true
+    },
+    {
+      "scenario": "default",
+      "output": "difference",
+      "expected": -2.4,
+      "shown": "-2.4000",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 0.111111111111111,
+      "shown": "0.1111",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "difference",
+      "expected": 4,
+      "shown": "4.0000",
+      "match": true
+    }
+  ],
+  "errors": null,
+  "timing": {
+    "static": 0.2,
+    "up": 4.3,
+    "page": 7.2,
+    "first": 10.9,
+    "end": 18.5
+  },
+  "log": null
+}

@@ -1,0 +1,47 @@
+{
+  "spec": "IntroStats_1",
+  "parses": true,
+  "starts": true,
+  "runs": true,
+  "bad_args": [],
+  "n_calls": 1,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "t_stat",
+      "expected": 1.53498025510481,
+      "shown": "1.5350",
+      "match": true
+    },
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.132114607508312,
+      "shown": "0.1321",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "t_stat",
+      "expected": 2.67261241912424,
+      "shown": "2.6726",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 0.0106868165616328,
+      "shown": "0.0107",
+      "match": true
+    }
+  ],
+  "errors": null,
+  "timing": {
+    "static": 0.5,
+    "up": 9.3,
+    "page": 11.9,
+    "first": 15.7,
+    "end": 17.9
+  },
+  "log": null
+}

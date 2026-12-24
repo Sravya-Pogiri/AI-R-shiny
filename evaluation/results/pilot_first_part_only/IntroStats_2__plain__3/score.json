@@ -1,0 +1,49 @@
+{
+  "spec": "IntroStats_2",
+  "parses": true,
+  "starts": true,
+  "runs": false,
+  "bad_args": [
+    "ci.p(conf.level=)"
+  ],
+  "n_calls": 2,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "chisq",
+      "expected": 3.375,
+      "shown": null,
+      "match": false
+    },
+    {
+      "scenario": "default",
+      "output": "ci_lower",
+      "expected": 0.191035535008809,
+      "shown": "NA",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "chisq",
+      "expected": 3.06290879921017,
+      "shown": null,
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "ci_lower",
+      "expected": 0.15566702155608,
+      "shown": "NA",
+      "match": false
+    }
+  ],
+  "errors": "no output shown: chisq",
+  "timing": {
+    "static": 0.2,
+    "up": 3,
+    "page": 6.9,
+    "first": 11.2,
+    "end": 17.3
+  },
+  "log": " | Warning messages: | 1: package ‘shiny’ was built under R version 4.4.3  | 2: package ‘bslib’ was built under R version 4.4.3  |  | Listening on http://127.0.0.1:24752"
+}

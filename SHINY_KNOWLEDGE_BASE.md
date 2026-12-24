@@ -1699,6 +1699,8 @@ nphDesign::display.nphDesign(design)
 
 A technically-correct-looking but reshaped constructor call can still produce an object that fails deep inside the black box, with an error that gives no hint of the real cause. Constructor fidelity is the only defense.
 
+Fidelity covers the structure of the call, not dead settings. If the example passes a value the function's source never reads, do not turn it into an input: a control that changes nothing misleads the user.
+
 **B. Validate lengths of related vector inputs before calling.** When the source shows arguments that must have matching or related lengths (the body indexes them together — `alpha[i]`, `T[j]` — or derives relationships like `K <- length(f.ws)` and `timing <- targetEvents / targetEvents[K]`), check them at the boundary and fail with a clear message instead of passing mismatched vectors in:
 
 ```r

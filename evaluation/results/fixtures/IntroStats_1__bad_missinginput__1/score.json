@@ -1,0 +1,47 @@
+{
+  "spec": "IntroStats_1",
+  "parses": true,
+  "starts": true,
+  "runs": false,
+  "bad_args": [],
+  "n_calls": 2,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "t_stat",
+      "expected": 1.53498025510481,
+      "shown": "1.5350",
+      "match": true
+    },
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.132114607508312,
+      "shown": "0.1321",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "t_stat",
+      "expected": 2.67261241912424,
+      "shown": "1.6036",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 0.0106868165616328,
+      "shown": "0.1163",
+      "match": false
+    }
+  ],
+  "errors": "missing inputs: [\"mean2\"]",
+  "timing": {
+    "static": 0.6,
+    "up": 4.9,
+    "page": 5.4,
+    "first": 6.5,
+    "end": 8.7
+  },
+  "log": " | Warning messages: | 1: package ‘shiny’ was built under R version 4.4.3  | 2: package ‘bslib’ was built under R version 4.4.3  |  | Listening on http://127.0.0.1:3181"
+}

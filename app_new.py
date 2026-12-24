@@ -7,6 +7,10 @@ import zipfile
 import tarfile
 import io
 import random
+import shutil
+import subprocess
+import tempfile
+import time
 from datetime import datetime
 from dotenv import load_dotenv
 
@@ -16,6 +20,7 @@ load_dotenv()
 # All persistence (profiles, plans, token usage, saved projects) goes through
 # data_store, which talks to Supabase when credentials are configured and falls
 # back to local JSON files otherwise.
+import app_preview
 import data_store
 from data_store import (
     FREE_PLAN,
@@ -33,6 +38,16 @@ from data_store import (
     save_saved_chats,
     set_plan,
 )
+
+
+@st.cache_data(show_spinner=False)
+def cached_broken_options(fn_name, codes):
+    return find_broken_options([fn_name], dict(codes))
+
+
+@st.cache_data(show_spinner=False)
+def cached_standard_r_functions():
+    return standard_r_functions()
 
 
 def is_pro():
@@ -384,7 +399,8 @@ def extract_function_bodies(file_content):
         # A braceless one-liner (f = function(x) x + 1) has no body to extract;
         # the next "{" belongs to some later function. Skip rather than record
         # a body that is not this function's.
-        if file_content[args_end:brace_start].strip():
+        # Comments between the arguments and the "{" are fine.
+        if _strip_r_comments(file_content[args_end:brace_start]).strip():
             continue
 
         body_end = _skip_balanced(file_content, brace_start, "{", "}")
@@ -411,6 +427,38 @@ def _strip_r_comments(src):
                 buf.append(ch)
         out.append("".join(buf))
     return "\n".join(out)
+
+# File types R itself loads from a package's R/ directory.
+R_SOURCE_EXTENSIONS = (".r", ".s", ".q")
+
+_POSIX_CLASSES = {
+    "[:alpha:]": "a-zA-Z", "[:alnum:]": "a-zA-Z0-9", "[:digit:]": "0-9",
+    "[:lower:]": "a-z", "[:upper:]": "A-Z", "[:space:]": r"\s",
+    "[:punct:]": re.escape("!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~"),
+}
+
+# Read the exported names from a NAMESPACE file. Handles export() lists that
+# span lines, quoted names, comments, and exportPattern(), which is a regex
+# matched against the package's own top-level functions (defined_functions).
+def parse_namespace_exports(ns_content, defined_functions=()):
+    src = _strip_r_comments(ns_content)
+    names = set()
+    for m in re.finditer(r"(?<![\w.])(export|exportPattern)\s*\(", src):
+        end = _skip_balanced(src, m.end() - 1, "(", ")")
+        args = src[m.end():end - 1]
+        if m.group(1) == "export":
+            tokens = re.findall(r"\"([^\"]+)\"|'([^']+)'|`([^`]+)`|([^\s,\"'`]+)", args)
+            names.update(next(t for t in tok if t) for tok in tokens)
+            continue
+        for tok in re.findall(r"\"((?:[^\"\\]|\\.)*)\"|'((?:[^'\\]|\\.)*)'", args):
+            pattern = (tok[0] or tok[1]).replace("\\\\", "\\")
+            for posix, chars in _POSIX_CLASSES.items():
+                pattern = pattern.replace(posix, chars)
+            try:
+                names.update(f for f in defined_functions if re.search(pattern, f))
+            except re.error:
+                continue  # R-only regex syntax: skip this pattern, keep the rest
+    return sorted(names)
 
 # Extract {func_name: "arg1, arg2 = default, ..."} for TOP-LEVEL function
 # definitions in raw R source. This is the real formals list and is used as the
@@ -471,6 +519,185 @@ def _build_usage_with_signatures(docs, sigs):
             usage_map[name] = f"{name}({arglist})"
     return usage_map, dict(sigs)
 
+# Split "a = 1, b = list(x, y), ..." into [(name or "", expression)] at top level.
+def _split_r_arguments(args):
+    parts, start, i = [], 0, 0
+    while i <= len(args):
+        if i == len(args) or args[i] == ",":
+            parts.append(args[start:i])
+            start = i + 1
+        elif args[i] in "([{":
+            i = _skip_balanced(args, i, args[i], {"(": ")", "[": "]", "{": "}"}[args[i]])
+            continue
+        elif args[i] in "\"'":
+            close = args.find(args[i], i + 1)
+            i = close if close != -1 else len(args) - 1
+        i += 1
+    out = []
+    for part in parts:
+        m = re.match(r"\s*[\"'`]?([\w.]+)[\"'`]?\s*=(?!=)\s*(.*)", part, re.S)
+        out.append((m.group(1), m.group(2).strip()) if m else ("", part.strip()))
+    return out
+
+# Settings a package's own example passes but its source never reads. An app
+# that turns one into an input has a control that does nothing. Returns
+# {argument: {"read": [...], "ignored": [...]}} for list arguments whose fields
+# the source reads by name (arg$field); anything less certain is left out.
+def find_ignored_settings(fn_name, source, example):
+    source, example = _strip_r_comments(source or ""), _strip_r_comments(example or "")
+    found = {}
+    for call in re.finditer(r"(?<![\w.])" + re.escape(fn_name) + r"\s*\(", example):
+        end = _skip_balanced(example, call.end() - 1, "(", ")")
+        for arg, value in _split_r_arguments(example[call.end():end - 1]):
+            if not arg:
+                continue
+            read = set(re.findall(r"(?<![\w.$])" + re.escape(arg) + r"\$([\w.]+)", source))
+            read |= set(re.findall(r"(?<![\w.$])" + re.escape(arg) + r"\[\[\s*[\"']([\w.]+)", source))
+            if not read:
+                continue
+            if re.fullmatch(r"[\w.]+", value):
+                # Passed as a variable: use the list it was last assigned.
+                defs = list(re.finditer(r"(?<![\w.$])" + re.escape(value) + r"\s*(?:=|<-)\s*(?=list\s*\()", example[:call.start()]))
+                value = example[defs[-1].end():] if defs else ""
+            m = re.match(r"list\s*\(", value)
+            if not m:
+                continue
+            body = value[m.end():_skip_balanced(value, m.end() - 1, "(", ")") - 1]
+            ignored = [name for name, _ in _split_r_arguments(body) if name and name not in read]
+            if ignored:
+                entry = found.setdefault(arg, {"read": sorted(read), "ignored": []})
+                entry["ignored"] += [n for n in ignored if n not in entry["ignored"]]
+    return found
+
+# Pairs (a, b) where the source uses b only when a is missing, so passing both
+# makes b do nothing: if (is.null(a) && !is.null(b)).
+def find_overrides(source):
+    pairs = re.findall(r"is\.null\(\s*([\w.$]+)\s*\)\s*&&?\s*!\s*is\.null\(\s*([\w.$]+)\s*\)", _strip_r_comments(source or ""))
+    return list(dict.fromkeys(pairs))
+
+# Options a function offers but cannot run, such as a two-sided test whose code
+# uses a variable that is defined nowhere. Follows calls between the package's
+# functions, starting from fn_names. codes is {function: source}. Returns
+# [{"fn", "variable", "arg", "condition", "holds"}]: the function stops with an
+# error when `condition` is `holds`. Needs Rscript; returns [] without it.
+def find_broken_options(fn_names, codes):
+    clean = {n: _strip_r_comments(c) for n, c in codes.items() if c}
+    reached, queue = [], [n for n in fn_names if n in clean]
+    while queue:
+        n = queue.pop()
+        if n in reached:
+            continue
+        reached.append(n)
+        queue += [o for o in set(re.findall(r"[\w.]+", clean[n])) if o in clean and o not in reached]
+    if not reached or not shutil.which("Rscript"):
+        return []
+    try:
+        with tempfile.TemporaryDirectory() as folder:
+            for i, code in enumerate(codes.values()):
+                with open(os.path.join(folder, f"{i}.R"), "w") as f:
+                    f.write((code or "").replace("\r", ""))
+            out = subprocess.run(
+                ["Rscript", "--vanilla", os.path.join(os.path.dirname(os.path.abspath(__file__)), "broken_options.R"), folder],
+                capture_output=True, text=True, timeout=30,
+            ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    found = []
+    for line in dict.fromkeys(out.splitlines()):
+        parts = line.split("\t")
+        if len(parts) == 4 and parts[0] in reached:
+            found.append({"fn": parts[0], "variable": parts[1], "arg": parts[2].split("==")[0].strip(), "condition": parts[2], "holds": parts[3] == "TRUE"})
+    return found
+
+# Rewrite function(s) rep(1 - s, length(s)) as function(s) (1 - s). The first form
+# returns too many values. Only simple element-by-element arithmetic is touched.
+def fix_repeated_vectors(code):
+    out, pos = [], 0
+    for m in re.finditer(r"function\s*\(\s*(\w+)\s*\)\s*\{?\s*(?:return\s*\(\s*)?(?=rep\s*\()", code):
+        start = m.end()
+        open_paren = code.index("(", start)
+        end = _skip_balanced(code, open_paren, "(", ")")
+        args, arg = _split_r_arguments(code[open_paren + 1:end - 1]), re.escape(m.group(1))
+        if start < pos or len(args) != 2 or not re.fullmatch(r"length\s*\(\s*" + arg + r"\s*\)", args[1][1]):
+            continue
+        value = args[0][1]
+        called = set(re.findall(r"([\w.]+)\s*\(", value))
+        if re.search(r"(?<![\w.])" + arg + r"(?![\w.])", value) and called <= {"exp", "log", "sqrt", "abs", "pmin", "pmax", "ifelse"} and "[" not in value:
+            out += [code[pos:start], "(", value, ")"]
+            pos = end
+    return "".join(out) + code[pos:]
+
+# Functions every app can call: R's default packages, shiny and bslib. A package
+# may define its own version of one (survival has a "summary"), so such names say
+# nothing about calls to package internals. Returns None without Rscript.
+def standard_r_functions():
+    if not shutil.which("Rscript"):
+        return None
+    code = ('for (p in c("base","stats","graphics","grDevices","utils","methods","shiny","bslib"))'
+            ' cat(tryCatch(if (p == "base") ls(baseenv(), all.names = TRUE) else getNamespaceExports(p), error = function(e) NULL), sep = "\\n")')
+    try:
+        names = set(subprocess.run(["Rscript", "--vanilla", "-e", code], capture_output=True, text=True, timeout=30).stdout.split("\n"))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return names if "summary" in names else None
+
+# Package functions an app cannot call: defined in the source but not exported.
+def find_internal_functions(packages, standard):
+    if standard is None:
+        return []
+    exported = {re.split(r"\(", f, 1)[0].strip() for info in packages for f in info.get("functions", [])}
+    return sorted({n for info in packages if info.get("type") != "script" for n in info.get("function_codes", {})} - exported - standard)
+
+# Controls in generated code that cannot work, as sentences for the user (and
+# for the model, which gets one chance to fix them). ignored: setting names;
+# overrides: (first, second) pairs; broken: find_broken_options results;
+# internal: package functions an app cannot call because they are not exported;
+# supported: settings the package reads in place of ones it ignores.
+# A text check, so it can miss indirect uses.
+def find_control_problems(code, ignored=(), overrides=(), broken=(), internal=(), supported=()):
+    code = _strip_r_comments(code or "")
+
+    def user_controlled(name):
+        return re.search(r"(?<![\w.$])(?:[\w.]+\$)?" + re.escape(name) + r"\s*(?:=(?!=)|<-)\s*(?:as\.\w+\(\s*)?(?:input\$|[\w.]+\(\))", code)
+
+    def can_be_missing(value):
+        if re.search(r"\bNULL\b", value):
+            return True
+        if not re.fullmatch(r"[\w.]+", value):
+            return False
+        # A variable: look at everything it is assigned.
+        return any(re.match(r"\s*(?:NULL\b|if\b[^\n]*\bNULL\b)", code[m.end():])
+                   for m in re.finditer(r"(?<![\w.$])" + re.escape(value) + r"\s*(?:=(?!=)|<-)", code))
+
+    problems = [f"`{n}` is connected to a control, but the package never reads it." for n in ignored if user_controlled(n)]
+    calls = [dict(_split_r_arguments(code[m.end():_skip_balanced(code, m.end() - 1, "(", ")") - 1]))
+             for m in re.finditer(r"(?<![\w.])[\w.]+\s*\(", code)]
+    pairs = dict.fromkeys((a.split("$")[-1], b.split("$")[-1]) for a, b in overrides)
+    for first, second in pairs:
+        if any(first in c and second in c and not can_be_missing(c[first]) and c[second] != "NULL" for c in calls):
+            problems.append(f"`{first}` and `{second}` are passed together. The package then ignores `{second}` and anything used only with it.")
+    for arg, b in {b["arg"]: b for b in broken}.items():
+        if user_controlled(arg):
+            when = b["condition"] if b["holds"] else f"{b['condition']} is not true"
+            problems.append(f"`{arg}` is connected to a control, but `{b['fn']}` can stop with an error when {when}, because its code uses `{b['variable']}`, which is not defined.")
+    # An option the user can switch on while the values it needs stay NULL.
+    either_or = {n.split("$")[-1] for pair in overrides for n in pair}
+    for c in calls:
+        chosen = [n for n, v in c.items() if n and n not in either_or and re.match(r"(?:as\.\w+\(\s*)?input\$", v)]
+        empty = [n for n, v in c.items() if n and n not in either_or and v == "NULL"]
+        if chosen and empty and "status" in " ".join(chosen).lower():
+            problems.append(f"`{chosen[0]}` can be changed, but {', '.join(f'`{n}`' for n in empty)} beside it always stay NULL, so switching it on can stop the package. Add inputs for them, shown and required only when the option is on.")
+    for name in supported:
+        value = re.search(r"(?<![\w.])" + re.escape(name) + r"\s*(?:=(?!=)|<-)\s*([^\n]*)", code)
+        if not value or re.match(r"(?:NULL|function\s*\(\s*\w+\s*\)\s*\{?\s*(?:rep\s*\(\s*)?0\s*[,})\n]|function\s*\(\s*\w+\s*\)\s*\{?\s*0\s*$)", value.group(1)):
+            problems.append(f"`{name}` is not adjustable in this app, although the package supports it. This matters only if you asked for what it controls.")
+    for name in internal:
+        # pkg::name() fails too; pkg:::name() works.
+        call = r"(?<![\w.:$])(?:[\w.]+::)?" + re.escape(name)
+        if re.search(call + r"\s*\(", code) and not re.search(call + r"\s*(?:=(?!=)|<-)", code):
+            problems.append(f"`{name}()` is internal to the package, so the app cannot call it. Call the package's exported functions as a whole instead of copying their code.")
+    return list(dict.fromkeys(problems))
+
 # Parse roxygen (#') comment blocks from raw R source -> {func_name: metadata_dict}
 def parse_roxygen_docs(file_content):
     docs = {}
@@ -528,6 +755,7 @@ def parse_zip_package(file_bytes):
         with zipfile.ZipFile(io.BytesIO(file_bytes)) as z:
             desc_file = None
             ns_file = None
+            ns_content = ""
             for name in z.namelist():
                 if name.endswith("DESCRIPTION"):
                     desc_file = name
@@ -545,11 +773,6 @@ def parse_zip_package(file_bytes):
             
             if ns_file:
                 ns_content = z.read(ns_file).decode("utf-8", errors="ignore")
-                exports = re.findall(r"export\s*\((.*?)\)", ns_content)
-                functions = []
-                for exp in exports:
-                    functions.extend([f.strip() for f in exp.split(",") if f.strip()])
-                metadata["functions"] = sorted(list(set(functions)))
 
             # NEW: read man/*.Rd help files to build per-function descriptions
             docs = {}
@@ -566,13 +789,14 @@ def parse_zip_package(file_bytes):
             bodies = {}
             sigs = {}
             for name in z.namelist():
-                if re.search(r"(^|/)R/[^/]+\.[rR]$", name):
+                if re.search(r"(^|/)R/[^/]+\.[rRsSq]$", name):
                     try:
                         src_text = z.read(name).decode("utf-8", errors="ignore")
                         bodies.update(extract_function_bodies(src_text))
                         sigs.update(extract_function_signatures(src_text))
                     except Exception:
                         pass
+            metadata["functions"] = parse_namespace_exports(ns_content, sigs)
             usage_map, sig_map = _build_usage_with_signatures(docs, sigs)
             metadata["function_docs"] = {k: v["description"] for k, v in docs.items()}
             metadata["function_params"] = {k: v["parameters"] for k, v in docs.items()}
@@ -593,6 +817,7 @@ def parse_tar_package(file_bytes):
         with tarfile.open(fileobj=io.BytesIO(file_bytes), mode="r:gz") as tar:
             desc_member = None
             ns_member = None
+            ns_content = ""
             for member in tar.getmembers():
                 if member.name.endswith("DESCRIPTION"):
                     desc_member = member
@@ -614,11 +839,6 @@ def parse_tar_package(file_bytes):
                 f = tar.extractfile(ns_member)
                 if f:
                     ns_content = f.read().decode("utf-8", errors="ignore")
-                    exports = re.findall(r"export\s*\((.*?)\)", ns_content)
-                    functions = []
-                    for exp in exports:
-                        functions.extend([f.strip() for f in exp.split(",") if f.strip()])
-                    metadata["functions"] = sorted(list(set(functions)))
 
             # NEW: read man/*.Rd help files to build per-function descriptions
             docs = {}
@@ -637,7 +857,7 @@ def parse_tar_package(file_bytes):
             bodies = {}
             sigs = {}
             for member in tar.getmembers():
-                if re.search(r"(^|/)R/[^/]+\.[rR]$", member.name):
+                if re.search(r"(^|/)R/[^/]+\.[rRsSq]$", member.name):
                     try:
                         rf = tar.extractfile(member)
                         if rf:
@@ -646,6 +866,7 @@ def parse_tar_package(file_bytes):
                             sigs.update(extract_function_signatures(src_text))
                     except Exception:
                         pass
+            metadata["functions"] = parse_namespace_exports(ns_content, sigs)
             usage_map, sig_map = _build_usage_with_signatures(docs, sigs)
             metadata["function_docs"] = {k: v["description"] for k, v in docs.items()}
             metadata["function_params"] = {k: v["parameters"] for k, v in docs.items()}
@@ -783,15 +1004,11 @@ def fetch_github_package(owner, repo, branch=None, github_token=None):
             metadata["description"] = re.sub(r"\s+", " ", desc_match.group(1)).strip()
             
         # 3. Fetch NAMESPACE
+        ns_content = ""
         ns_url = f"https://raw.githubusercontent.com/{owner}/{repo}/{active_branch}/NAMESPACE"
         ns_res = requests.get(ns_url, headers=headers, timeout=5)
         if ns_res.status_code == 200:
             ns_content = ns_res.text
-            exports = re.findall(r"export\s*\((.*?)\)", ns_content)
-            functions = []
-            for exp in exports:
-                functions.extend([f.strip() for f in exp.split(",") if f.strip()])
-            metadata["functions"] = sorted(list(set(functions)))
 
         # 4. NEW: best-effort per-function descriptions from man/*.Rd help files.
         #    One recursive git-trees call lists the repo; then fetch a bounded
@@ -821,7 +1038,7 @@ def fetch_github_package(owner, repo, branch=None, github_token=None):
                     t["path"] for t in tree
                     if t.get("type") == "blob"
                     and t.get("path", "").startswith("R/")
-                    and t.get("path", "").lower().endswith(".r")
+                    and t.get("path", "").lower().endswith(R_SOURCE_EXTENSIONS)
                 ]
                 for path in r_paths[:40]:  # cap to protect against huge repos / rate limits
                     r_raw = f"https://raw.githubusercontent.com/{owner}/{repo}/{active_branch}/{path}"
@@ -831,6 +1048,7 @@ def fetch_github_package(owner, repo, branch=None, github_token=None):
                         sigs.update(extract_function_signatures(r_res.text))
         except Exception:
             pass
+        metadata["functions"] = parse_namespace_exports(ns_content, sigs)
         usage_map, sig_map = _build_usage_with_signatures(docs, sigs)
         metadata["function_docs"] = {k: v["description"] for k, v in docs.items()}
         metadata["function_params"] = {k: v["parameters"] for k, v in docs.items()}
@@ -850,11 +1068,26 @@ def fetch_github_package(owner, repo, branch=None, github_token=None):
 def get_cached_github_package(owner, repo, branch=None, github_token=None):
     return fetch_github_package(owner, repo, branch, github_token)
 
+# Gemini may split one answer across several parts. Join them all: reading only
+# the first silently cuts the generated app off mid-file. Thought summaries are
+# not part of the answer. Raises KeyError/IndexError when there is no answer.
+def join_gemini_parts(res_json):
+    parts = res_json["candidates"][0]["content"]["parts"]
+    return "".join(p.get("text", "") for p in parts if not p.get("thought"))
+
 # Call LLM APIs using standard requests library
+# Seconds Google asks us to wait after a rate-limit response (1 to 60).
+def gemini_retry_delay(response):
+    m = re.search(r'"retryDelay"\s*:\s*"([\d.]+)s"', response.text or "")
+    return min(60.0, max(1.0, float(m.group(1)) + 1)) if m else 30.0
+
+
 def call_llm(provider, model_name, system_instruction, prompt, api_key, ollama_host=None):
     if provider == "Gemini":
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
-        headers = {"Content-Type": "application/json"}
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+        # Keep the key out of the URL: request errors include the URL, and the
+        # app shows those errors on screen.
+        headers = {"Content-Type": "application/json", "x-goog-api-key": api_key}
         payload = {
             "contents": [
                 {
@@ -870,11 +1103,15 @@ def call_llm(provider, model_name, system_instruction, prompt, api_key, ollama_h
             }
         }
         response = requests.post(url, headers=headers, json=payload, timeout=60)
+        if getattr(response, "status_code", 200) == 429:
+            # A per-minute limit: wait as long as Google asks, then try once more.
+            time.sleep(gemini_retry_delay(response))
+            response = requests.post(url, headers=headers, json=payload, timeout=60)
         response.raise_for_status()
         res_json = response.json()
         try:
-            return res_json['candidates'][0]['content']['parts'][0]['text']
-        except KeyError:
+            return join_gemini_parts(res_json)
+        except (KeyError, IndexError):
             return f"API Error: Could not parse response. Response json: {json.dumps(res_json)}"
             
     elif provider == "Groq":
@@ -939,74 +1176,37 @@ def call_llm(provider, model_name, system_instruction, prompt, api_key, ollama_h
         
     return "Error: Unknown provider"
 
-def render_simulated_function(fn):
-    st.markdown(f"""
-    <div style="background-color: #ffffff; border: 1px solid #e9ecef; border-left: 4px solid #0054AD; padding: 15px; border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.02);">
-        <span style="font-weight: 600; color: #0054AD;">📦 Mapped Endpoint:</span> <code>{fn}</code>
-    </div>
-    """, unsafe_allow_html=True)
-    
-    try:
-        import numpy as np
-        import pandas as pd
-    except ImportError:
-        np = None
-        pd = None
-        
-    if np is None or pd is None:
-        st.warning("Numpy and Pandas are required to run the simulation. Showing code preview only.")
-        st.code(f"# Simulated call to {fn}")
+# Run the generated app for real and embed it. Nothing here is simulated: every
+# number and plot comes from R.
+def render_live_preview(code):
+    reason = app_preview.unavailable_reason(st.context.url)
+    if reason:
+        st.info(f"{reason} You can still download app.R and run it in R.")
         return
-        
-    col_w1, col_w2 = st.columns([1, 2])
-    with col_w1:
-        st.markdown("**🔧 Inputs**")
-        slider_val = st.slider("Hazard Ratio / Effect Size Control", min_value=0.1, max_value=3.0, value=1.0, step=0.1, key=f"sim_slider_{fn}")
-        sample_size = st.number_input("Sample Size (N)", min_value=10, max_value=10000, value=100, step=10, key=f"sim_n_{fn}")
-        time_horizon = st.slider("Simulation Time Horizon (Days)", min_value=10, max_value=1000, value=365, step=10, key=f"sim_time_{fn}")
-        data_type = st.selectbox("Plot Type", ["Line Plot", "Bar Chart", "Area Chart"], key=f"sim_plot_type_{fn}")
-        
-    with col_w2:
-        st.markdown("**📊 Visual Output**")
-        t_grid = np.linspace(0, time_horizon, 50)
-        lam = 0.005
-        s_t = np.exp(-lam * t_grid * slider_val)
-        
-        # Add random noise
-        noise = np.random.normal(0, 0.02, len(t_grid))
-        s_t = np.clip(s_t + noise, 0, 1)
-        
-        df_sim = pd.DataFrame({
-            "Time (Days)": t_grid,
-            "Survival Probability": s_t,
-            "Reference Control": np.exp(-lam * t_grid)
-        }).set_index("Time (Days)")
-        
-        if data_type == "Line Plot":
-            st.line_chart(df_sim)
-        elif data_type == "Bar Chart":
-            st.bar_chart(df_sim)
-        else:
-            st.area_chart(df_sim)
-            
-        median_survival = "Infinity"
-        idx_below = np.where(s_t < 0.5)[0]
-        if len(idx_below) > 0:
-            median_survival = f"{int(t_grid[idx_below[0]]):,} days"
-            
-        df_stats = pd.DataFrame({
-            "Statistic": ["Median Survival Time", "Hazard Ratio (Input)", "Total Events Logged"],
-            "Value": [median_survival, f"{slider_val:.2f}", f"{int(sample_size * (1 - s_t[-1]))} events"]
-        })
-        st.dataframe(df_stats, hide_index=True, use_container_width=True)
-        
-        st.code(f"""
-[Shiny Server Output - {fn}]
-Evaluating black-box function call:
-> {fn.split('(')[0]}(data, HR = {slider_val}, N = {sample_size})
-Status: 200 OK
-Reactive chain execution completed in 0.04s.
-        """, language="r")
+
+    preview = st.session_state.get("live_preview")
+    if preview and preview.code != code:
+        preview.stop()
+        preview = st.session_state.live_preview = None
+
+    st.caption("Runs the generated R code on this computer. The results are real, but AI-written code can still be wrong, so check them against R.")
+    if st.button("🔄 Restart app" if preview else "▶️ Run app", key="run_live_preview"):
+        if preview:
+            preview.stop()
+        with st.spinner("Starting the app in R..."):
+            preview = st.session_state.live_preview = app_preview.start(code)
+
+    if not preview:
+        return
+    if preview.error:
+        st.error("The app did not start.")
+        st.code(preview.error, language="text")
+    elif not preview.running:
+        st.warning("The app has stopped. R's last messages are below.")
+        st.code(app_preview.explain(preview.log()), language="text")
+    else:
+        st.link_button("Open in a full window ↗", preview.url)
+        st.iframe(preview.url, height=900)
 
 # Initialize session state variables for authentication
 if "authenticated" not in st.session_state:
@@ -1804,7 +2004,7 @@ elif step == 3:
                 prompt_parts.append(f"- Tab: '{page_name}' (uses functions: {func_str})")
                 
         # Required packages
-        all_packages = list(set(selected_packages + custom_packages))
+        all_packages = list(dict.fromkeys(selected_packages + custom_packages))
         if all_packages:
             prompt_parts.append(f"\n### REQUIRED R PACKAGES:\nLoad and use these R packages at the top: {', '.join(all_packages)}")
             
@@ -1826,6 +2026,11 @@ elif step == 3:
             prompt_parts.append(custom_pkg_text)
             
         # Function specifications details (signatures, descriptions, code, params, usage)
+        ignored_settings = set()  # settings the mapped functions never read
+        override_pairs = []       # (a, b): b is used only when a is not given
+        broken_options = []       # options the mapped functions cannot run
+        supported_settings = []   # settings read by arguments that also have ignored ones
+        internal_functions = find_internal_functions(st.session_state.custom_packages_info, cached_standard_r_functions())
         used_functions = set()
         for page_name, config in pages_config.items():
             sub_pages = config.get("sub_pages", {})
@@ -1934,6 +2139,30 @@ elif step == 3:
                 else:
                     func_prompt += f"  - Full Example (runnable): {NOT_PROVIDED}\n"
                 func_prompt += f"  - Returns: {returns_val if returns_val else NOT_PROVIDED}\n"
+
+                for arg, fields in find_ignored_settings(_fn_base(fn), code, example).items():
+                    ignored_settings.update(fields["ignored"])
+                    either_or = {n.split("$")[-1] for pair in find_overrides(code) for n in pair}
+                    supported_settings += [n for n in fields["read"] if n not in either_or and n not in supported_settings]
+                    func_prompt += (
+                        f"  - DEAD SETTINGS in `{arg}` (computed from the Source): the function never reads "
+                        f"{', '.join(f'`{arg}${n}`' for n in fields['ignored'])}, although the example passes "
+                        f"{'it' if len(fields['ignored']) == 1 else 'them'}. Leave these names out of the call. "
+                        f"The only fields it reads from `{arg}` are: {', '.join(f'`{n}`' for n in fields['read'])}. "
+                        "If the requirements mention what an ignored name stands for, you MUST still offer that input: do not drop the feature. Convert it to the field the function does read for the same concept "
+                        "(e.g. a dropout probability p within 12 months becomes a dropout function of time, exactly function(t) 1 - (1 - p)^(t / 12); it already returns one value per t, also when p is 0, so do not wrap it in rep() or special-case 0), and label its unit. "
+                        "Only if no such field exists, leave the input out and say so in the UI.\n"
+                    )
+                for first, second in find_overrides(code):
+                    func_prompt += f"  - ALTERNATIVES (computed from the Source): `{second}` is used only when `{first}` is not given. Passing both makes `{second}`, and every setting used only to turn `{second}` into `{first}`, do nothing. Never pass both, even if you calculate `{first}` yourself. If the user can choose, offer a choice and pass only the chosen one.\n"
+                    override_pairs.append((first, second))
+                for b in cached_broken_options(_fn_base(fn), tuple(sorted((_fn_base(n), c) for n, c in func_code_map.items() if c and func_pkg_map.get(n, "") == pkg))):
+                    broken_options.append(b)
+                    func_prompt += (
+                        f"  - BROKEN OPTION (computed from the Source): `{b['fn']}` can stop with an error when `{b['condition']}` is {'true' if b['holds'] else 'not true'}, "
+                        f"because that branch uses `{b['variable']}`, which is not defined anywhere. Do NOT create an input for `{b['arg']}`; "
+                        f"pass a fixed value for which `{b['condition']}` is {'not true' if b['holds'] else 'true'}, and say so in the UI.\n"
+                    )
 
                 deps = detect_dependencies(fn)
                 if deps:
@@ -2047,7 +2276,8 @@ You MUST strictly follow the conventions, layouts, design patterns, and performa
 8. BOUNDARY CORRECTNESS (critical): because failures hide inside the black box of a called function, the app must be correct at the boundary. (a) If a mapped function's body calls an undocumented helper on its input object (e.g. f.extract(nphDesign)), replicate the documented constructor example EXACTLY — do not trim/reshape the constructor call to fields you think are used — and add a comment naming the helper as an unverified internal dependency. (b) When related vector arguments must share lengths (body indexes them together, or derives K = length(...)), parse any comma-separated text inputs to numeric and validate with shiny::validate()/need() that parsing succeeded and lengths match BEFORE calling. (c) A TRUNCATED source body counts as NOT PROVIDED for any function the app calls directly — apply UNVERIFIED CALL handling. Follow ALL rules in Knowledge Base section 14.9.
 9. Guard every render/reactive on the inputs it reads using `req()` so the app does not error before the user provides inputs.
 10. TAB & SUB-TAB STRUCTURE (critical): Structure the UI using tabs and sub-tabs exactly as defined under the '### APPLICATION TAB & SUB-TAB STRUCTURE' section. If a tab contains sub-tabs, they must be implemented as nested sub-tabs (e.g., in `bslib`, use `nav_panel` for main tabs and `navset_card_tab` with nested `nav_panel`s for sub-tabs to organize the smaller functions/graphs; or in classic shiny, use `tabPanel` and nested `tabsetPanel`). Do NOT generate separate physical pages—use interactive tab panels.
-11. Output ONLY the complete R code file content. Do not include markdown code block syntax (like ```r or ```) in your output—output raw R code only. No introductory or concluding text, just valid R code.
+11. LIVE CONTROLS (critical): every input in the UI must be able to change a displayed result. Before adding an input, trace its value through the Source: find the line where the called function READS it. (a) Obey every DEAD SETTINGS, ALTERNATIVES and BROKEN OPTION line in the FUNCTIONS SPECIFICATION; they are computed from the code. If the function never reads a setting, never pass it under that name, even when the documented example does; if the user asked for that setting, connect the input to the field the function does read for the same concept, and leave it out only if there is none. This overrides any instruction to replicate an example exactly. A list field counts as read only when the body reads that exact field name (`accr$G.ltfu` is not `accr$LTFU`). If the function reads the same concept in another form, such as a function instead of a number, convert the input to that form. (b) If one argument overrides another (e.g. a branch like `if (is.null(alpha) && !is.null(overall.alpha))`), offer an explicit choice between the two and pass ONLY the chosen one, never both. (c) A target or threshold the function does not use, such as desired power, may be an input only if the app itself compares it with a displayed result. (d) Offer only options the Source handles, and include any extra parameter an option requires. (e) Do not hide failures: never replace an error with "N/A", 0 or a default value.
+12. Output ONLY the complete R code file content. Do not include markdown code block syntax (like ```r or ```) in your output—output raw R code only. No introductory or concluding text, just valid R code.
 """
                         
                         # Estimate prompt tokens
@@ -2072,7 +2302,30 @@ You MUST strictly follow the conventions, layouts, design patterns, and performa
                             total_consumed = prompt_tokens + response_tokens
                             add_tokens(st.session_state.username, total_consumed)
                             
-                            cleaned_code = clean_r_code(raw_output)
+                            cleaned_code = fix_repeated_vectors(clean_r_code(raw_output))
+
+                            # One chance to fix controls that cannot work.
+                            problems = find_control_problems(cleaned_code, sorted(ignored_settings), override_pairs, broken_options, internal_functions, supported_settings)
+                            if problems:
+                                fix_prompt = (
+                                    llm_prompt + "\n\n### YOUR PREVIOUS ATTEMPT:\n" + cleaned_code
+                                    + "\n\n### PROBLEMS TO FIX (found by checking your code against the package source):\n- "
+                                    + "\n- ".join(problems)
+                                    + "\n\nReturn the complete corrected app. Fix every problem. Where a setting is not adjustable, compare it with the requirements: if they ask for what it controls (for G.ltfu, dropout), add an input and pass it in the form the function reads, as described in the FUNCTIONS SPECIFICATION. Connect each control that does nothing to a field the function does read for the same concept, converting it if needed; remove it only if there is no such field. Give the user a choice where one setting overrides another. Keep everything else the same."
+                                )
+                                try:
+                                    revised = fix_repeated_vectors(clean_r_code(call_llm(
+                                        provider=LLM_PROVIDER, model_name=LLM_MODEL,
+                                        system_instruction=system_instruction, prompt=fix_prompt,
+                                        api_key=LLM_API_KEY, ollama_host=None,
+                                    )))
+                                    fix_tokens = (len(system_instruction) + len(fix_prompt) + len(revised)) // 4
+                                    add_tokens(st.session_state.username, fix_tokens)
+                                    total_consumed += fix_tokens
+                                    if "shinyApp" in revised and len(find_control_problems(revised, sorted(ignored_settings), override_pairs, broken_options, internal_functions, supported_settings)) < len(problems):
+                                        cleaned_code = revised
+                                except Exception:
+                                    pass  # keep the first version; the page lists its problems
                             st.session_state.generated_code = cleaned_code
 
                             # Count the run against the account's quota.
@@ -2091,6 +2344,9 @@ You MUST strictly follow the conventions, layouts, design patterns, and performa
             
             with tab_code:
                 st.markdown("### 💻 Generated R Shiny Code")
+                problems = find_control_problems(st.session_state.generated_code, sorted(ignored_settings), override_pairs, broken_options, internal_functions, supported_settings)
+                if problems:
+                    st.warning("Check these points before you rely on this app:\n\n" + "\n".join(f"- {p}" for p in problems))
                 st.code(st.session_state.generated_code, language="r")
                 
                 st.download_button(
@@ -2112,53 +2368,7 @@ You MUST strictly follow the conventions, layouts, design patterns, and performa
                     </div>
                     """, unsafe_allow_html=True)
                 else:
-                    pages_config = st.session_state.get("pages_config", {})
-                    if not pages_config:
-                        st.info("No tabs or sub-tabs configured in Step 2. Please configure them to view the interactive preview.")
-                    else:
-                        st.markdown("""
-                        <div style="background-color: #f1f3f5; border: 1px solid #dee2e6; padding: 10px; border-radius: 6px; margin-bottom: 20px; font-family: monospace; font-size: 0.9rem; color: #495057;">
-                            🌐 <b>Simulated R Shiny Application Frame</b>
-                        </div>
-                        """, unsafe_allow_html=True)
-                        
-                        layout_style = st.session_state.get("layout_style_val", "Auto (let the AI decide)")
-                        ui_theme = st.session_state.get("ui_theme_val", "Auto / default")
-                        st.caption(f"Theme applied: `{ui_theme}` | Layout: `{layout_style}`")
-                        
-                        # Render simulated tabs
-                        page_titles = list(pages_config.keys())
-                        sim_tabs = st.tabs(page_titles)
-                        
-                        for idx, tab in enumerate(sim_tabs):
-                            page_name = page_titles[idx]
-                            config = pages_config[page_name]
-                            
-                            with tab:
-                                st.markdown(f"#### 🗂️ {page_name}")
-                                
-                                sub_pages = config.get("sub_pages", {})
-                                if sub_pages:
-                                    sub_titles = list(sub_pages.keys())
-                                    sub_tabs = st.tabs(sub_titles)
-                                    
-                                    for s_idx, s_tab in enumerate(sub_tabs):
-                                        sub_name = sub_titles[s_idx]
-                                        funcs = sub_pages[sub_name]
-                                        with s_tab:
-                                            st.markdown(f"##### 📄 {sub_name}")
-                                            if not funcs:
-                                                st.info("No functions mapped to this sub-tab.")
-                                            else:
-                                                for fn in funcs:
-                                                    render_simulated_function(fn)
-                                else:
-                                    funcs = config.get("mapped_functions", [])
-                                    if not funcs:
-                                        st.info("No functions mapped to this tab.")
-                                    else:
-                                        for fn in funcs:
-                                            render_simulated_function(fn)
+                    render_live_preview(st.session_state.generated_code)
         else:
             st.info("Ensure Step 1 and 2 are filled, then click 'Generate R Shiny Code' to view results.")
             

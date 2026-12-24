@@ -1,0 +1,26 @@
+{
+ "spec": "pROC_1",
+ "condition": "full",
+ "rep": 3,
+ "seconds": 3.4,
+ "over_app_timeout": false,
+ "finish": "STOP",
+ "parts": 1,
+ "usage": {
+  "promptTokenCount": 33750,
+  "candidatesTokenCount": 1033,
+  "totalTokenCount": 34783,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 33750
+   }
+  ],
+  "serviceTier": "standard"
+ },
+ "model": "gemini-3.5-flash-lite",
+ "corrected": false,
+ "code_changed": false,
+ "problems": "",
+ "warnings": []
+}

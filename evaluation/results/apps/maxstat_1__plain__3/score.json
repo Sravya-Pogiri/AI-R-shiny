@@ -1,0 +1,47 @@
+{
+  "spec": "maxstat_1",
+  "parses": true,
+  "starts": true,
+  "runs": false,
+  "bad_args": [],
+  "n_calls": 1,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "cutpoint",
+      "expected": 0.186052631578947,
+      "shown": "'arg' should be “LogRank”",
+      "match": false
+    },
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.0354762485549332,
+      "shown": "'arg' should be “LogRank”",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "cutpoint",
+      "expected": 0.186052631578947,
+      "shown": "'arg' should be “LogRank”",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 0.0238683220178731,
+      "shown": "'arg' should be “LogRank”",
+      "match": false
+    }
+  ],
+  "errors": "cutpoint: 'arg' should be “LogRank” || p_value: 'arg' should be “LogRank” || main_plot: 'arg' should be “LogRank” || no output shown: main_plot",
+  "timing": {
+    "static": 0.7,
+    "up": 2.4,
+    "page": 2.8,
+    "first": 4.6,
+    "end": 6.8
+  },
+  "log": "  118: stop |   117: maxstat_res |   116: renderText [/private/var/folders/9v/rxqkm8qx74v02p8_z6w2ssdh0000gp/T/RtmpBhNboA/app1813040841dd8/app.R#52] |   115: func |    99: output$p_value |     1: shiny::runApp"
+}

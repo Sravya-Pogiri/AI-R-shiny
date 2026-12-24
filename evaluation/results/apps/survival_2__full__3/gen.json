@@ -1,0 +1,26 @@
+{
+ "spec": "survival_2",
+ "condition": "full",
+ "rep": 3,
+ "seconds": 5.8,
+ "over_app_timeout": false,
+ "finish": "STOP",
+ "parts": 1,
+ "usage": {
+  "promptTokenCount": 61979,
+  "candidatesTokenCount": 673,
+  "totalTokenCount": 62652,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 61979
+   }
+  ],
+  "serviceTier": "standard"
+ },
+ "model": "gemini-3.5-flash-lite",
+ "corrected": false,
+ "code_changed": false,
+ "problems": "",
+ "warnings": []
+}

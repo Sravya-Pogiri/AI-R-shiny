@@ -1,0 +1,22 @@
+{
+ "spec": "maxstat_2",
+ "condition": "full",
+ "rep": 3,
+ "seconds": 3.3,
+ "over_app_timeout": false,
+ "finish": "STOP",
+ "parts": 2,
+ "usage": {
+  "promptTokenCount": 24500,
+  "candidatesTokenCount": 720,
+  "totalTokenCount": 25220,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 24500
+   }
+  ],
+  "serviceTier": "standard"
+ },
+ "model": "gemini-3.5-flash-lite"
+}

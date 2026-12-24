@@ -1,0 +1,53 @@
+{
+  "spec": "IntroStats_1",
+  "parses": true,
+  "starts": true,
+  "runs": false,
+  "bad_args": [
+    "two.mean.t(y1.bar=)",
+    "two.mean.t(y2.bar=)",
+    "two.mean.t(alternative=)",
+    "two.mean.t(mu=)",
+    "two.mean.t(var.equal=)"
+  ],
+  "n_calls": 1,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "t_stat",
+      "expected": 1.53498025510481,
+      "shown": "unused arguments (y1.bar = input$mean1, y2.bar = input$mean2, alternative = \"two",
+      "match": false
+    },
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.132114607508312,
+      "shown": "unused arguments (y1.bar = input$mean1, y2.bar = input$mean2, alternative = \"two",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "t_stat",
+      "expected": 2.67261241912424,
+      "shown": "unused arguments (y1.bar = input$mean1, y2.bar = input$mean2, alternative = \"two",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 0.0106868165616328,
+      "shown": "unused arguments (y1.bar = input$mean1, y2.bar = input$mean2, alternative = \"two",
+      "match": false
+    }
+  ],
+  "errors": "t_stat: unused arguments (y1.bar = input$mean1, y2.bar = input$mean2, alternative = \"two.sided\", mu = 0, var.equal = eq) || p_value: unused arguments (y1.bar = input$mean1, y2.bar = input$mean2, alternative = \"two.sided\", mu = 0, var.equal = eq)",
+  "timing": {
+    "static": 0.1,
+    "up": 2,
+    "page": 3.1,
+    "first": 5.4,
+    "end": 8.9
+  },
+  "log": "  118: stop |   117: test_results |   116: renderText [/private/var/folders/9v/rxqkm8qx74v02p8_z6w2ssdh0000gp/T/RtmpFvhdv1/app1045963f6f4a3/app.R#74] |   115: func |    99: output$p_value |     1: shiny::runApp"
+}

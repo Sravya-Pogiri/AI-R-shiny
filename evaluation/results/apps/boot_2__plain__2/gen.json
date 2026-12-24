@@ -1,0 +1,22 @@
+{
+ "spec": "boot_2",
+ "condition": "plain",
+ "rep": 2,
+ "seconds": 3.0,
+ "over_app_timeout": false,
+ "finish": "STOP",
+ "parts": 1,
+ "usage": {
+  "promptTokenCount": 208,
+  "candidatesTokenCount": 563,
+  "totalTokenCount": 771,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 208
+   }
+  ],
+  "serviceTier": "standard"
+ },
+ "model": "gemini-3.5-flash-lite"
+}

@@ -1,0 +1,47 @@
+{
+  "spec": "maxstat_2",
+  "parses": true,
+  "starts": true,
+  "runs": true,
+  "bad_args": [],
+  "n_calls": 2,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.0578438845691903,
+      "shown": "0.0578",
+      "match": true
+    },
+    {
+      "scenario": "default",
+      "output": "quantile",
+      "expected": 3.05416430541978,
+      "shown": "3.0542",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 0.0649194436351043,
+      "shown": "0.0649",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "quantile",
+      "expected": 2.61865206009128,
+      "shown": "2.6187",
+      "match": true
+    }
+  ],
+  "errors": null,
+  "timing": {
+    "static": 0.1,
+    "up": 1.6,
+    "page": 1.9,
+    "first": 4,
+    "end": 7.2
+  },
+  "log": null
+}

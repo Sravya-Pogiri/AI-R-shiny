@@ -1,0 +1,47 @@
+{
+  "spec": "boot_1",
+  "parses": true,
+  "starts": true,
+  "runs": true,
+  "bad_args": [],
+  "n_calls": 1,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "cv_raw",
+      "expected": 10.5614300284882,
+      "shown": "10.5614",
+      "match": true
+    },
+    {
+      "scenario": "default",
+      "output": "cv_adjusted",
+      "expected": 10.524232331811,
+      "shown": "10.5242",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "cv_raw",
+      "expected": 17.2533028613943,
+      "shown": "17.2533",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "cv_adjusted",
+      "expected": 17.1972294712445,
+      "shown": "17.1972",
+      "match": true
+    }
+  ],
+  "errors": null,
+  "timing": {
+    "static": 0.1,
+    "up": 1.9,
+    "page": 2.6,
+    "first": 4,
+    "end": 6.2
+  },
+  "log": null
+}

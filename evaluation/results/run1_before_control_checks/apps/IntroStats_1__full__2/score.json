@@ -1,0 +1,14 @@
+{
+  "spec": "IntroStats_1",
+  "parses": true,
+  "starts": false,
+  "runs": false,
+  "bad_args": [],
+  "n_calls": 1,
+  "numbers": [],
+  "errors": "did not start:   \"1/2\" is not a valid CSS unit (e.g., \"100%\", \"400px\", \"auto\") | Calls: <Anonymous> ... <Anonymous> -> layout_column_wrap -> sprintf -> validateCssUnit | In addition: Warning messages: | 1: package ‘shiny’ was built under R version 4.4.3  | 2: package ‘bslib’ was built under R version 4.4.3  | Execution halted",
+  "timing": {
+    "static": 0.1,
+    "end": 0.8
+  }
+}

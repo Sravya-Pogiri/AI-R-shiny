@@ -1,0 +1,22 @@
+{
+ "spec": "exactRankTests_1",
+ "condition": "plain",
+ "rep": 2,
+ "seconds": 2.0,
+ "over_app_timeout": false,
+ "finish": "STOP",
+ "parts": 1,
+ "usage": {
+  "promptTokenCount": 259,
+  "candidatesTokenCount": 583,
+  "totalTokenCount": 842,
+  "promptTokensDetails": [
+   {
+    "modality": "TEXT",
+    "tokenCount": 259
+   }
+  ],
+  "serviceTier": "standard"
+ },
+ "model": "gemini-3.5-flash-lite"
+}

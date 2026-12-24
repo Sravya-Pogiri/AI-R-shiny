@@ -1,0 +1,41 @@
+{
+  "spec": "HypothesisTesting_1",
+  "parses": true,
+  "starts": true,
+  "runs": false,
+  "bad_args": [
+    "z_test_from_agg(mean1=)",
+    "z_test_from_agg(sd1=)",
+    "z_test_from_agg(n1=)",
+    "z_test_from_agg(mean2=)",
+    "z_test_from_agg(sd2=)",
+    "z_test_from_agg(n2=)",
+    "z_test_from_agg(alternative=)"
+  ],
+  "n_calls": 1,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.102951605366034,
+      "shown": "unused arguments (mean1 = input$mean_a, sd1 = input$sd_a, n1 = input$n_a, mean2 ",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 0.0111810364266363,
+      "shown": "unused arguments (mean1 = input$mean_a, sd1 = input$sd_a, n1 = input$n_a, mean2 ",
+      "match": false
+    }
+  ],
+  "errors": "p_value: unused arguments (mean1 = input$mean_a, sd1 = input$sd_a, n1 = input$n_a, mean2 = input$mean_b, sd2 = input$sd_b, n2 = input$n_b, alternative = \"greater\") || main_plot: unused arguments (mean1 = input$mean_a, sd1 = input$sd_a, n1 = input$n_a, mean2 = input$mean_b, sd2 = input$sd_b, n2 = input$n_b, alternative = \"greater\") || no output shown: main_plot",
+  "timing": {
+    "static": 0.2,
+    "up": 2.9,
+    "page": 3.7,
+    "first": 5.7,
+    "end": 8.6
+  },
+  "log": "  195: <Anonymous> |   194: stop |   193: test_result |   192: renderPlot [/private/var/folders/9v/rxqkm8qx74v02p8_z6w2ssdh0000gp/T/RtmpAsbDUg/app17a6c26669659/app.R#60] |    99: output$main_plot |     1: shiny::runApp"
+}

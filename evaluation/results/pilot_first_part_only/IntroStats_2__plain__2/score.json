@@ -1,0 +1,49 @@
+{
+  "spec": "IntroStats_2",
+  "parses": true,
+  "starts": true,
+  "runs": false,
+  "bad_args": [
+    "ci.p(conf.level=)"
+  ],
+  "n_calls": 2,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "chisq",
+      "expected": 3.375,
+      "shown": "5.0417",
+      "match": false
+    },
+    {
+      "scenario": "default",
+      "output": "ci_lower",
+      "expected": 0.191035535008809,
+      "shown": "unused argument (conf.level = input$conf_level)",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "chisq",
+      "expected": 3.06290879921017,
+      "shown": "4.6458",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "ci_lower",
+      "expected": 0.15566702155608,
+      "shown": "unused argument (conf.level = input$conf_level)",
+      "match": false
+    }
+  ],
+  "errors": "ci_lower: unused argument (conf.level = input$conf_level)",
+  "timing": {
+    "static": 0.1,
+    "up": 3.1,
+    "page": 6,
+    "first": 11,
+    "end": 16.1
+  },
+  "log": "  139: <reactive:ci_lower_val> [/private/var/folders/9v/rxqkm8qx74v02p8_z6w2ssdh0000gp/T/Rtmpiltit9/app105004b1bc57d/app.R#65] |   117: ci_lower_val |   116: renderText [/private/var/folders/9v/rxqkm8qx74v02p8_z6w2ssdh0000gp/T/Rtmpiltit9/app105004b1bc57d/app.R#90] |   115: func |    99: output$ci_lower |     1: shiny::runApp"
+}

@@ -1,0 +1,47 @@
+{
+  "spec": "pROC_1",
+  "parses": true,
+  "starts": true,
+  "runs": true,
+  "bad_args": [],
+  "n_calls": 3,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "auc",
+      "expected": 0.731368563685637,
+      "shown": "0.7314",
+      "match": true
+    },
+    {
+      "scenario": "default",
+      "output": "sensitivity",
+      "expected": 0.634146341463415,
+      "shown": "0.6341",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "auc",
+      "expected": 0.611957994579946,
+      "shown": "0.6120",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "sensitivity",
+      "expected": 0.707317073170732,
+      "shown": "0.7073",
+      "match": true
+    }
+  ],
+  "errors": null,
+  "timing": {
+    "static": 0.2,
+    "up": 2.2,
+    "page": 2.8,
+    "first": 3.9,
+    "end": 6
+  },
+  "log": null
+}

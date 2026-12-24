@@ -1,0 +1,11 @@
+library(shiny)
+library(bslib)
+library(pROC)
+data(aSAH,package="pROC")
+ui<-page_fluid(selectInput("marker","marker",c("s100b","ndka","age"),"s100b"),navset_card_tab(nav_panel("Numbers",textOutput("auc"),textOutput("sensitivity")),nav_panel("Plot",plotOutput("main_plot"))))
+server<-function(input,output,session){
+output$auc<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",as.numeric(auc(roc(aSAH$outcome,aSAH[[i$marker]],quiet=TRUE))))})
+output$sensitivity<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",coords(roc(aSAH$outcome,aSAH[[i$marker]],quiet=TRUE),'best',best.method='youden',ret='sensitivity')[1,1])})
+output$main_plot<-renderPlot({i<-reactiveValuesToList(input);plot(roc(aSAH$outcome,aSAH[[i$marker]],quiet=TRUE))})
+}
+shinyApp(ui,server)

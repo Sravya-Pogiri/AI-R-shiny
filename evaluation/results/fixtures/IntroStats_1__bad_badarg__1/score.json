@@ -1,0 +1,49 @@
+{
+  "spec": "IntroStats_1",
+  "parses": true,
+  "starts": true,
+  "runs": false,
+  "bad_args": [
+    "two.mean.t(mean1=)"
+  ],
+  "n_calls": 2,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "t_stat",
+      "expected": 1.53498025510481,
+      "shown": "unused argument (mean1 = i$mean1)",
+      "match": false
+    },
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.132114607508312,
+      "shown": "unused argument (mean1 = i$mean1)",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "t_stat",
+      "expected": 2.67261241912424,
+      "shown": "unused argument (mean1 = i$mean1)",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 0.0106868165616328,
+      "shown": "unused argument (mean1 = i$mean1)",
+      "match": false
+    }
+  ],
+  "errors": "t_stat: unused argument (mean1 = i$mean1) || p_value: unused argument (mean1 = i$mean1)",
+  "timing": {
+    "static": 0.4,
+    "up": 10.2,
+    "page": 35.4,
+    "first": 47.5,
+    "end": 52
+  },
+  "log": "Warning: Error in two.mean.t: unused argument (mean1 = i$mean1) |   117: sprintf |   116: renderText [/private/var/folders/9v/rxqkm8qx74v02p8_z6w2ssdh0000gp/T/RtmpXNmcOI/appf25848412ac2/app.R#7] |   115: func |    99: output$p_value |     1: shiny::runApp"
+}

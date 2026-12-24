@@ -1,0 +1,13 @@
+{
+  "spec": "IntroStats_1",
+  "parses": false,
+  "starts": false,
+  "runs": false,
+  "bad_args": null,
+  "n_calls": 0,
+  "numbers": [],
+  "errors": "parse: /Users/Sravya/Projects/AI-R-shiny/evaluation/results/fixtures/IntroStats_1__bad_syntax__1/app.R:10:0: unexpected end of input\n8: }\n9: shinyApp(ui,server\n  ^",
+  "timing": {
+    "end": 0
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "spec": "HypothesisTesting_1",
+  "parses": true,
+  "starts": true,
+  "runs": false,
+  "bad_args": [],
+  "n_calls": 2,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "p_value",
+      "expected": 0.102951605366034,
+      "shown": "0.1030",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "p_value",
+      "expected": 0.0111810364266363,
+      "shown": "0.0112",
+      "match": true
+    }
+  ],
+  "errors": "main_plot: hidden || no output shown: main_plot",
+  "timing": {
+    "static": 0.1,
+    "up": 1.8,
+    "page": 2.9,
+    "first": 17.2,
+    "end": 22.1
+  },
+  "log": "  193: stop |   192: renderPlot [/private/var/folders/9v/rxqkm8qx74v02p8_z6w2ssdh0000gp/T/Rtmp0MgJzz/appf1dd65297916/app.R#7] |    99: output$main_plot |     1: shiny::runApp | [1] \"2.28416096288064  is the z-value\" | [1] \"0.0111810364266363  is the p-value\""
+}

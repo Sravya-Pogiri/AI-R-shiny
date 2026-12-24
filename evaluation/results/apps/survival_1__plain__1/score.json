@@ -1,0 +1,47 @@
+{
+  "spec": "survival_1",
+  "parses": true,
+  "starts": true,
+  "runs": true,
+  "bad_args": [],
+  "n_calls": 1,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "median_surv",
+      "expected": 345,
+      "shown": "345",
+      "match": true
+    },
+    {
+      "scenario": "default",
+      "output": "surv_prob",
+      "expected": 0.454414495079947,
+      "shown": "0.4544",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "median_surv",
+      "expected": 348,
+      "shown": "348",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "surv_prob",
+      "expected": 0.718678134735316,
+      "shown": "0.7187",
+      "match": true
+    }
+  ],
+  "errors": null,
+  "timing": {
+    "static": 0.7,
+    "up": 2.8,
+    "page": 3.2,
+    "first": 5.4,
+    "end": 8.6
+  },
+  "log": null
+}

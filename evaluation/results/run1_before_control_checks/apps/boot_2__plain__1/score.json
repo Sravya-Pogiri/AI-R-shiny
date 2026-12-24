@@ -1,0 +1,47 @@
+{
+  "spec": "boot_2",
+  "parses": true,
+  "starts": true,
+  "runs": true,
+  "bad_args": [],
+  "n_calls": 1,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "lower",
+      "expected": 1.26182413636637,
+      "shown": "NA",
+      "match": false
+    },
+    {
+      "scenario": "default",
+      "output": "upper",
+      "expected": 2.07808496717765,
+      "shown": "NA",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "lower",
+      "expected": 1.29367150284925,
+      "shown": "NA",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "upper",
+      "expected": 1.94880090051711,
+      "shown": "NA",
+      "match": false
+    }
+  ],
+  "errors": null,
+  "timing": {
+    "static": 0.1,
+    "up": 1.7,
+    "page": 1.9,
+    "first": 4.1,
+    "end": 7.3
+  },
+  "log": null
+}

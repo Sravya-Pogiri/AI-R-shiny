@@ -1,0 +1,49 @@
+{
+  "spec": "IntroStats_2",
+  "parses": true,
+  "starts": true,
+  "runs": false,
+  "bad_args": [
+    "ci.p(conf.level=)"
+  ],
+  "n_calls": 2,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "chisq",
+      "expected": 3.375,
+      "shown": "argument is of length zero",
+      "match": false
+    },
+    {
+      "scenario": "default",
+      "output": "ci_lower",
+      "expected": 0.191035535008809,
+      "shown": "NA",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "chisq",
+      "expected": 3.06290879921017,
+      "shown": "argument is of length zero",
+      "match": false
+    },
+    {
+      "scenario": "changed",
+      "output": "ci_lower",
+      "expected": 0.15566702155608,
+      "shown": "NA",
+      "match": false
+    }
+  ],
+  "errors": "chisq: argument is of length zero",
+  "timing": {
+    "static": 0.1,
+    "up": 1.7,
+    "page": 1.9,
+    "first": 4.1,
+    "end": 7.3
+  },
+  "log": "    1: shiny::runApp | Warning: Error in if: argument is of length zero |   116: renderText [/private/var/folders/9v/rxqkm8qx74v02p8_z6w2ssdh0000gp/T/RtmpfZ0Zus/app17c891ebd69d8/app.R#63] |   115: func |    99: output$chisq |     1: shiny::runApp"
+}

@@ -1,0 +1,9 @@
+library(shiny)
+library(bslib)
+library(HypothesisTesting)
+ui<-page_fluid(numericInput("mean_a","mean_a",5),numericInput("sd_a","sd_a",2),numericInput("n_a","n_a",40),numericInput("mean_b","mean_b",5.6),numericInput("sd_b","sd_b",2.5),numericInput("n_b","n_b",50),navset_card_tab(nav_panel("Numbers",textOutput("p_value")),nav_panel("Plot",plotOutput("main_plot"))))
+server<-function(input,output,session){
+output$p_value<-renderText({i<-reactiveValuesToList(input);sprintf("%.4f",z_test_from_agg(mean_a=i$mean_a,mean_b=i$mean_b,sd_a=i$sd_a,sd_b=i$sd_b,n_a=i$n_a,n_b=i$n_b))})
+output$main_plot<-renderPlot({i<-reactiveValuesToList(input);z_test_from_agg(mean_a=i$mean_a,mean_b=i$mean_b,sd_a=i$sd_a,sd_b=i$sd_b,n_a=i$n_a,n_b=i$n_b)})
+}
+shinyApp(ui,server)

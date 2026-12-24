@@ -1,0 +1,47 @@
+{
+  "spec": "survival_2",
+  "parses": true,
+  "starts": true,
+  "runs": true,
+  "bad_args": [],
+  "n_calls": 2,
+  "numbers": [
+    {
+      "scenario": "default",
+      "output": "hazard_ratio",
+      "expected": 1.01889650029486,
+      "shown": "1.0189",
+      "match": true
+    },
+    {
+      "scenario": "default",
+      "output": "chisq",
+      "expected": 10.3267419548856,
+      "shown": "10.3267",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "hazard_ratio",
+      "expected": 1.60817791830444,
+      "shown": "1.6082",
+      "match": true
+    },
+    {
+      "scenario": "changed",
+      "output": "chisq",
+      "expected": 12.7141514011575,
+      "shown": "12.7142",
+      "match": true
+    }
+  ],
+  "errors": null,
+  "timing": {
+    "static": 0.6,
+    "up": 2.8,
+    "page": 3.1,
+    "first": 4.2,
+    "end": 6.3
+  },
+  "log": null
+}
